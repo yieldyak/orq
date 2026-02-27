@@ -20,7 +20,7 @@ contract QBookRouterTest is Test {
     address internal owner = makeAddr("owner");
     address internal feeCollector = makeAddr("feeCollector");
     address internal maker = makeAddr("maker");
-    address internal swapper = makeAddr("swapper");
+    address internal taker = makeAddr("taker");
     address internal stranger = makeAddr("stranger");
 
     MockERC20 internal avax;
@@ -62,7 +62,7 @@ contract QBookRouterTest is Test {
 
         // Fund actors.
         avax.mint(maker, 1000e18);
-        usdc.mint(swapper, 10_000_000e6);
+        usdc.mint(taker, 10_000_000e6);
         btc.mint(maker, 100e8);
     }
 
@@ -290,18 +290,18 @@ contract QBookRouterTest is Test {
         // Maker places order.
         _placeMakerOrder(address(avax), marketAddr, maker, 2e18);
 
-        // Swapper executes via QBookRouter.
-        uint256 swapperUsdcBefore = usdc.balanceOf(swapper);
-        uint256 swapperAvaxBefore = avax.balanceOf(swapper);
+        // Taker executes via QBookRouter.
+        uint256 takerUsdcBefore = usdc.balanceOf(taker);
+        uint256 takerAvaxBefore = avax.balanceOf(taker);
 
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         usdc.approve(address(qBook), 100e6);
-        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 1e18, swapper);
+        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 1e18, taker);
         vm.stopPrank();
 
         assertEq(avaxOut, 2e18);
-        assertEq(avax.balanceOf(swapper) - swapperAvaxBefore, 2e18);
-        assertEq(swapperUsdcBefore - usdc.balanceOf(swapper), 100e6);
+        assertEq(avax.balanceOf(taker) - takerAvaxBefore, 2e18);
+        assertEq(takerUsdcBefore - usdc.balanceOf(taker), 100e6);
     }
 
     function test_queueBook_swap_reverts_insufficientOutput() public {
@@ -309,19 +309,19 @@ contract QBookRouterTest is Test {
 
         _placeMakerOrder(address(avax), marketAddr, maker, 10e18);
 
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         usdc.approve(address(qBook), 100e6);
         // minAmountOut = 2e18, but with 1 BIP fee output is slightly less.
         vm.expectRevert(abi.encodeWithSelector(QBookRouter.InsufficientOutput.selector, 2e18 - 2e18 / 10_000, 2e18));
-        qBook.swap(address(usdc), address(avax), 100e6, 2e18, swapper);
+        qBook.swap(address(usdc), address(avax), 100e6, 2e18, taker);
         vm.stopPrank();
     }
 
     function test_queueBook_swap_reverts_marketNotFound() public {
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         usdc.approve(address(qBook), 100e6);
         vm.expectRevert(abi.encodeWithSelector(QBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
-        qBook.swap(address(usdc), address(avax), 100e6, 0, swapper);
+        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
         vm.stopPrank();
     }
 
@@ -334,13 +334,13 @@ contract QBookRouterTest is Test {
         _placeMakerOrder(address(btc), btcMarket, maker, 1e8); // 1 WBTC
 
         // Swap USDC → AVAX via QBookRouter.
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         usdc.approve(address(qBook), type(uint256).max);
-        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 0, swapper);
+        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
         assertEq(avaxOut, 2e18);
 
         // Swap USDC → WBTC via QBookRouter.
-        uint256 btcOut = qBook.swap(address(usdc), address(btc), 100_000e6, 0, swapper);
+        uint256 btcOut = qBook.swap(address(usdc), address(btc), 100_000e6, 0, taker);
         assertEq(btcOut, 1e8);
         vm.stopPrank();
     }

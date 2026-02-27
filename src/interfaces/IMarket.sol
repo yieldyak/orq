@@ -39,14 +39,14 @@ interface IMarket {
     // Read functions
     // -------------------------------------------------------------------------
 
-    /// @notice The token makers deposit and swappers receive.
+    /// @notice The token makers deposit and takers receive.
     function tokenOut() external view returns (address);
 
-    /// @notice The token swappers pay and makers ultimately claim.
+    /// @notice The token takers pay and makers ultimately claim.
     function tokenIn() external view returns (address);
 
     /// @notice Returns a quote for swapping `amountIn` of tokenIn.
-    /// @return amountOut Amount of tokenOut the swapper would receive (after fee).
+    /// @return amountOut Amount of tokenOut the taker would receive (after fee).
     /// @return fee       Fee deducted in tokenOut units.
     function quote(
         uint256 amountIn

@@ -10,7 +10,7 @@ import { MarketFactory } from "./MarketFactory.sol";
 
 /// @title QBookRouter
 /// @notice Router for qBook markets. Market discovery is sourced from the immutable MarketFactory.
-///         Swappers interact with qBook rather than individual Market contracts.
+///         Takers interact with qBook rather than individual Market contracts.
 contract QBookRouter is Ownable2Step {
     using SafeERC20 for IERC20;
 
@@ -19,9 +19,9 @@ contract QBookRouter is Ownable2Step {
     // -------------------------------------------------------------------------
 
     struct MarketInfo {
-        /// @notice tokenOut for this market (what swappers receive / makers deposit).
+        /// @notice tokenOut for this market (what takers receive / makers deposit).
         address tokenOut;
-        /// @notice tokenIn for this market (what swappers pay / makers claim).
+        /// @notice tokenIn for this market (what takers pay / makers claim).
         address tokenIn;
         /// @notice Deployed Market contract address.
         address market;
@@ -73,8 +73,8 @@ contract QBookRouter is Ownable2Step {
     }
 
     /// @notice Resolve the market for a (tokenIn, tokenOut) pair.
-    /// @param tokenIn  Token swappers pay.
-    /// @param tokenOut Token makers deposit / swappers receive.
+    /// @param tokenIn  Token takers pay.
+    /// @param tokenOut Token makers deposit / takers receive.
     /// @return         Market address, or address(0) if none exists.
     function getMarket(
         address tokenIn,
@@ -84,8 +84,8 @@ contract QBookRouter is Ownable2Step {
     }
 
     /// @notice Quote a swap of `amountIn` tokenIn for tokenOut.
-    /// @param tokenIn   Token swappers pay.
-    /// @param tokenOut  Token makers deposit / swappers receive.
+    /// @param tokenIn   Token takers pay.
+    /// @param tokenOut  Token makers deposit / takers receive.
     /// @param amountIn  Amount of tokenIn to swap.
     /// @return amountOut Expected tokenOut output (after fee).
     /// @return fee       Fee deducted in tokenOut units.

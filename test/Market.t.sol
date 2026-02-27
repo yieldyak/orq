@@ -68,7 +68,7 @@ contract MarketTest is Test {
     address internal maker1 = makeAddr("maker1");
     address internal maker2 = makeAddr("maker2");
     address internal maker3 = makeAddr("maker3");
-    address internal swapper = makeAddr("swapper");
+    address internal taker = makeAddr("taker");
 
     /// @dev AVAX price = 50 USDC. Expressed as 50e18 (1 whole AVAX = 50e18 in 18-decimal terms).
     uint256 internal constant AVAX_PRICE = 50e18;
@@ -96,7 +96,7 @@ contract MarketTest is Test {
         avax.mint(maker1, 1000e18);
         avax.mint(maker2, 1000e18);
         avax.mint(maker3, 1000e18);
-        usdc.mint(swapper, 1_000_000e6);
+        usdc.mint(taker, 1_000_000e6);
 
         vm.prank(maker1);
         avax.approve(address(market), type(uint256).max);
@@ -357,9 +357,9 @@ contract MarketTest is Test {
         _placeOrder(maker1, 2e18); // 2 AVAX
 
         // Swap 100 USDC -> should get 2 AVAX
-        uint256 avaxOut = _swap(swapper, 100e6, swapper);
+        uint256 avaxOut = _swap(taker, 100e6, taker);
         assertEq(avaxOut, 2e18);
-        assertEq(avax.balanceOf(swapper), 2e18);
+        assertEq(avax.balanceOf(taker), 2e18);
 
         // Order should be fully filled.
         (uint128 deposit, uint128 filled, uint128 received,,,) = market.orders(1);
@@ -371,7 +371,7 @@ contract MarketTest is Test {
         _placeOrder(maker1, 10e18); // 10 AVAX
 
         // Swap 100 USDC -> gets 2 AVAX, order still has 8 AVAX remaining.
-        uint256 avaxOut = _swap(swapper, 100e6, swapper);
+        uint256 avaxOut = _swap(taker, 100e6, taker);
         assertEq(avaxOut, 2e18);
 
         (uint128 deposit, uint128 filled, uint128 received,,,) = market.orders(1);
@@ -389,7 +389,7 @@ contract MarketTest is Test {
         _placeOrder(maker3, 1e18); // order 3: 1 AVAX
 
         // Swap 100 USDC -> gets 2 AVAX. Should fill order 1 completely and order 2 completely.
-        uint256 avaxOut = _swap(swapper, 100e6, swapper);
+        uint256 avaxOut = _swap(taker, 100e6, taker);
         assertEq(avaxOut, 2e18);
 
         // Orders 1 and 2 fully filled.
@@ -410,7 +410,7 @@ contract MarketTest is Test {
         _placeOrder(maker3, 1e18);
 
         // Swap 150 USDC = 3 AVAX, fills all three orders.
-        uint256 avaxOut = _swap(swapper, 150e6, swapper);
+        uint256 avaxOut = _swap(taker, 150e6, taker);
         assertEq(avaxOut, 3e18);
 
         (, uint128 filled1,,,,) = market.orders(1);
@@ -425,30 +425,30 @@ contract MarketTest is Test {
         _placeOrder(maker1, 1e18); // 1 AVAX in market
 
         // Try to swap 200 USDC = 4 AVAX, but only 1 AVAX available.
-        vm.prank(swapper);
+        vm.prank(taker);
         IERC20(address(usdc)).safeTransfer(address(market), 200e6);
-        vm.prank(swapper);
+        vm.prank(taker);
         vm.expectRevert(IMarket.InsufficientLiquidity.selector);
-        market.swap(swapper);
+        market.swap(taker);
     }
 
     function test_swap_reverts_swapDisabled() public {
         vm.prank(owner);
         market.updateSwapEnabled(false);
 
-        vm.prank(swapper);
+        vm.prank(taker);
         IERC20(address(usdc)).safeTransfer(address(market), 50e6);
-        vm.prank(swapper);
+        vm.prank(taker);
         vm.expectRevert(IMarket.SwapDisabled.selector);
-        market.swap(swapper);
+        market.swap(taker);
     }
 
     function test_swap_reverts_zeroTokenIn() public {
         _placeOrder(maker1, 1e18);
         // No USDC transferred before swap call.
-        vm.prank(swapper);
+        vm.prank(taker);
         vm.expectRevert(IMarket.ZeroAmount.selector);
-        market.swap(swapper);
+        market.swap(taker);
     }
 
     function test_swap_withFee_feeCollectorReceivesFee() public {
@@ -457,7 +457,7 @@ contract MarketTest is Test {
 
         _placeOrder(maker1, 10e18);
 
-        uint256 avaxOut = _swap(swapper, 100e6, swapper);
+        uint256 avaxOut = _swap(taker, 100e6, taker);
         // gross = 2 AVAX, fee = 0.1% = 0.002 AVAX, out = 1.998 AVAX
         assertEq(avaxOut, 2e18 - 2e18 / 1000);
         assertEq(avax.balanceOf(feeCollector), 2e18 / 1000);
@@ -472,13 +472,13 @@ contract MarketTest is Test {
         _placeOrder(maker2, 2e18); // 2 AVAX
 
         // First swap at $50/AVAX: 100 USDC -> 2 AVAX (fills order 1).
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         // Price moves to $100/AVAX.
         oracle.setPrice(100e18);
 
         // Second swap at $100/AVAX: 100 USDC -> 1 AVAX (partial fill of order 2).
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         // Order 1: received 100 USDC for 2 AVAX at $50.
         (, uint128 filled1, uint128 received1,,,) = market.orders(1);
@@ -497,7 +497,7 @@ contract MarketTest is Test {
 
     function test_claimOrder_transfersReceivedToOwner() public {
         _placeOrder(maker1, 2e18);
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         uint256 balBefore = usdc.balanceOf(maker1);
         market.claimOrder(1);
@@ -506,7 +506,7 @@ contract MarketTest is Test {
 
     function test_claimOrder_permissionless_anyoneCanClaim() public {
         _placeOrder(maker1, 2e18);
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         // maker2 calls claimOrder -- funds still go to maker1.
         vm.prank(maker2);
@@ -516,7 +516,7 @@ contract MarketTest is Test {
 
     function test_claimOrder_reverts_orderNotFilled() public {
         _placeOrder(maker1, 10e18);
-        _swap(swapper, 100e6, swapper); // partial fill only
+        _swap(taker, 100e6, taker); // partial fill only
 
         vm.expectRevert(IMarket.OrderNotFilled.selector);
         market.claimOrder(1);
@@ -524,7 +524,7 @@ contract MarketTest is Test {
 
     function test_claimOrder_reverts_alreadyClaimed() public {
         _placeOrder(maker1, 2e18);
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         market.claimOrder(1);
         // Second claim: received is now 0, so deposit != filled is false, but received = 0.
@@ -570,8 +570,8 @@ contract MarketTest is Test {
         assertEq(prev3, 1);
 
         // Swap should still work, skipping order 2.
-        _swap(swapper, 500e6, swapper); // 500 USDC = 10 AVAX, fills order 1 and 3
-        assertEq(avax.balanceOf(swapper), 10e18);
+        _swap(taker, 500e6, taker); // 500 USDC = 10 AVAX, fills order 1 and 3
+        assertEq(avax.balanceOf(taker), 10e18);
     }
 
     function test_cancelOrder_unfilled_tail_updatesTail() public {
@@ -598,7 +598,7 @@ contract MarketTest is Test {
         _placeOrder(maker1, 10e18);
 
         // Swap 100 USDC = 2 AVAX (partial fill).
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         uint256 avaxBefore = avax.balanceOf(maker1);
         uint256 usdcBefore = usdc.balanceOf(maker1);
@@ -621,7 +621,7 @@ contract MarketTest is Test {
 
     function test_cancelOrder_reverts_fullyFilled() public {
         _placeOrder(maker1, 2e18);
-        _swap(swapper, 100e6, swapper);
+        _swap(taker, 100e6, taker);
 
         vm.prank(maker1);
         vm.expectRevert(IMarket.OrderAlreadyFilled.selector);
@@ -652,7 +652,7 @@ contract MarketTest is Test {
         );
 
         tokenA.mint(maker1, 100e18);
-        tokenB.mint(swapper, 200e18);
+        tokenB.mint(taker, 200e18);
 
         vm.prank(maker1);
         tokenA.approve(address(mkt), type(uint256).max);
@@ -662,13 +662,13 @@ contract MarketTest is Test {
         mkt.placeOrder(10e18);
 
         // Swap 20 B -> should get 10 A (1 A = 2 B).
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         IERC20(address(tokenB)).safeTransfer(address(mkt), 20e18);
-        uint256 aOut = mkt.swap(swapper);
+        uint256 aOut = mkt.swap(taker);
         vm.stopPrank();
 
         assertEq(aOut, 10e18);
-        assertEq(tokenA.balanceOf(swapper), 10e18);
+        assertEq(tokenA.balanceOf(taker), 10e18);
     }
 
     // -------------------------------------------------------------------------
@@ -695,7 +695,7 @@ contract MarketTest is Test {
         );
 
         usdc.mint(maker1, 1_000_000e6);
-        avax.mint(swapper, 1000e18);
+        avax.mint(taker, 1000e18);
 
         vm.prank(maker1);
         usdc.approve(address(mkt), type(uint256).max);
@@ -707,9 +707,9 @@ contract MarketTest is Test {
         // Swap 2 AVAX -> should get 100 USDC (2 AVAX * 0.02e18 / 1e18 * 10^(6-18+18) ... computed by _tokenInToTokenOut).
         // amountOut = amountIn * 10^(18 + tokenOutDecimals - tokenInDecimals) / price
         // = 2e18 * 10^(18 + 6 - 18) / 0.02e18 = 2e18 * 1e6 / 0.02e18 = 2e18 * 1e6 / 2e16 = 100e6
-        vm.startPrank(swapper);
+        vm.startPrank(taker);
         IERC20(address(avax)).safeTransfer(address(mkt), 2e18);
-        uint256 usdcOut = mkt.swap(swapper);
+        uint256 usdcOut = mkt.swap(taker);
         vm.stopPrank();
 
         assertEq(usdcOut, 100e6);
@@ -798,8 +798,8 @@ contract MarketTest is Test {
         (uint256 expectedOut,) = market.quote(usdcIn);
         vm.assume(expectedOut > 0);
 
-        usdc.mint(swapper, usdcIn);
-        uint256 actualOut = _swap(swapper, usdcIn, swapper);
+        usdc.mint(taker, usdcIn);
+        uint256 actualOut = _swap(taker, usdcIn, taker);
 
         assertEq(actualOut, expectedOut);
     }
@@ -821,8 +821,8 @@ contract MarketTest is Test {
         avax.approve(address(market), deposit);
         _placeOrder(maker1, deposit);
 
-        usdc.mint(swapper, usdcNeeded);
-        uint256 avaxOut = _swap(swapper, usdcNeeded, swapper);
+        usdc.mint(taker, usdcNeeded);
+        uint256 avaxOut = _swap(taker, usdcNeeded, taker);
 
         // avaxOut <= deposit (can't receive more than deposited).
         assertLe(avaxOut, uint256(deposit));

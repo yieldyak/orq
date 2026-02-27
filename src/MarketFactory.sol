@@ -68,8 +68,8 @@ contract MarketFactory is Ownable2Step {
     }
 
     /// @notice Return the market address for a given token pair.
-    /// @param tokenIn  Token swappers pay and makers claim.
-    /// @param tokenOut Token makers deposit and swappers receive.
+    /// @param tokenIn  Token takers pay and makers claim.
+    /// @param tokenOut Token makers deposit and takers receive.
     /// @return market  Deployed market address, or address(0) if none exists.
     function getMarket(
         address tokenIn,
@@ -83,8 +83,8 @@ contract MarketFactory is Ownable2Step {
     // -------------------------------------------------------------------------
 
     /// @notice Deploy a new Market with validated parameters.
-    /// @param tokenIn        Token swappers pay and makers claim.
-    /// @param tokenOut       Token makers deposit and swappers receive.
+    /// @param tokenIn        Token takers pay and makers claim.
+    /// @param tokenOut       Token makers deposit and takers receive.
     /// @param feeCollector   Address that receives swap fees.
     /// @param swapFee        Fee in FEE_DIVISOR units (100 = 1 BIP). Max MAX_SWAP_FEE.
     /// @param minOrderValue  Minimum order value in USD (18 decimals, 0 to disable).

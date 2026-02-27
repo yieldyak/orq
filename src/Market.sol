@@ -11,14 +11,14 @@ import { IMarket } from "./interfaces/IMarket.sol";
 import { IPriceProvider } from "./interfaces/IPriceProvider.sol";
 
 /// @title Market
-/// @notice FIFO order-queue market where makers deposit tokenOut and swappers pay tokenIn.
+/// @notice FIFO order-queue market where makers deposit tokenOut and takers pay tokenIn.
 ///         Prices are determined by an on-chain oracle (PriceProvider) at swap time.
 ///
 /// @dev Architecture notes:
 ///   - Orders form a doubly linked list; `head` always points to the oldest unfilled order.
 ///   - Each swap walks the queue from `head` and updates `filled` + `received` on every order
 ///     it touches. This keeps claimOrder/cancelOrder trivial: just transfer `received`.
-///   - Push-transfer pattern: swappers transfer tokenIn to this contract before calling swap().
+///   - Push-transfer pattern: takers transfer tokenIn to this contract before calling swap().
 ///     The diff-based _tokenInTransferIn() detects the incoming amount.
 ///   - Fee divisor is 1_000_000 so fees can be set below 1 BIP (100 units = 1 BIP).
 ///   - minOrderValue is denominated in USD (18 decimals) and checked via oracle at placement time.

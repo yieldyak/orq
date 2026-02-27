@@ -1,6 +1,6 @@
 # qBook
 
-A FIFO order-queue protocol for oracle-priced token swaps on EVM chains. Makers deposit liquidity into a queue; swappers consume it at a Chainlink-derived spot price, with fees deducted from the output.
+A FIFO order-queue protocol for oracle-priced token swaps on EVM chains. Makers deposit liquidity into a queue; takers consume it at a Chainlink-derived spot price, with fees deducted from the output.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ QBookRouter             — user-facing entrypoint; resolves markets and handles
 ```mermaid
 flowchart LR
     Maker -->|"placeOrder (tokenOut)"| Market
-    Swapper -->|"swap (tokenIn)"| Router["QBookRouter"]
+    Taker -->|"swap (tokenIn)"| Router["QBookRouter"]
     Router -->|"transfer + swap()"| Market
     Market -->|"getPrice()"| Oracle["ChainlinkPriceProvider"]
     Factory["MarketFactory"] -->|"deploy"| Market
@@ -32,9 +32,9 @@ Makers provide liquidity by depositing `tokenOut` into a market queue:
 3. Once fully filled, `claimOrder(orderId)` transfers the accrued `tokenIn` to the maker.
 4. A partially or unfilled order can be cancelled at any time via `cancelOrder(orderId)`, which refunds the unfilled `tokenOut` and any `tokenIn` earned so far.
 
-### Swappers
+### Takers
 
-Swappers exchange `tokenIn` for `tokenOut` at the oracle-derived price:
+Takers exchange `tokenIn` for `tokenOut` at the oracle-derived price:
 
 1. Call `quote(tokenIn, tokenOut, amountIn)` on the router to preview output and fee.
 2. Call `swap(tokenIn, tokenOut, amountIn, minAmountOut, receiver)` on the router with a slippage guard.
