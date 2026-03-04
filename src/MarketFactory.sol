@@ -4,6 +4,7 @@ pragma solidity 0.8.33;
 import { Ownable2Step, Ownable } from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 import { IMarketFactory } from "./interfaces/IMarketFactory.sol";
+import { IPriceProvider } from "./interfaces/IPriceProvider.sol";
 import { Market } from "./Market.sol";
 
 /// @title MarketFactory
@@ -55,6 +56,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     error InvalidAddress();
     error FeeTooHigh(uint256 fee, uint256 maxFee);
     error MarketAlreadyExists(address tokenIn, address tokenOut);
+    error PriceFeedNotRegistered(address token);
     error NotADeployedMarket(address market);
     error NoChange();
 
@@ -102,6 +104,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     /// @param tokenOut       Token makers deposit and takers receive.
     /// @param swapFee        Fee in FEE_DIVISOR units (100 = 1 BIP). Max MAX_SWAP_FEE.
     /// @param minOrderValue  Minimum order value in USD (18 decimals, 0 to disable).
+    /// @dev Reverts if either token has no feed configured in the configured price provider.
     /// @return market        Address of the deployed Market.
     function deployMarket(
         address tokenIn,
@@ -112,6 +115,8 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
         if (tokenOut == address(0) || tokenIn == address(0)) revert InvalidAddress();
         if (swapFee > MAX_SWAP_FEE) revert FeeTooHigh(swapFee, MAX_SWAP_FEE);
         if (marketByPair[tokenIn][tokenOut] != address(0)) revert MarketAlreadyExists(tokenIn, tokenOut);
+        _requireFeedRegistered(tokenIn);
+        _requireFeedRegistered(tokenOut);
 
         market = address(
             new Market(
@@ -187,5 +192,16 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     ) external onlyOwner {
         if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
         Market(market).updateSwapEnabled(enabled);
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal
+    // -------------------------------------------------------------------------
+
+    /// @dev Ensures `token` has a configured feed in the configured price provider.
+    function _requireFeedRegistered(
+        address token
+    ) internal view {
+        if (!IPriceProvider(PRICE_PROVIDER).isFeedRegistered(token)) revert PriceFeedNotRegistered(token);
     }
 }

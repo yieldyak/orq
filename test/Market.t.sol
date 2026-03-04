@@ -47,6 +47,12 @@ contract MockPriceProvider is IPriceProvider {
     ) external view returns (uint256) {
         return usdPrice;
     }
+
+    function isFeedRegistered(
+        address
+    ) external pure returns (bool) {
+        return true;
+    }
 }
 
 /// @dev Minimal factory stub satisfying IMarketFactory.feeCollector() for Market unit tests.

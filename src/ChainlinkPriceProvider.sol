@@ -14,6 +14,13 @@ interface IChainlinkFeed {
     function decimals() external view returns (uint8);
 }
 
+/// @dev Minimal Chainlink Flags registry interface used for feed authenticity checks.
+interface IChainlinkFlags {
+    function getFlag(
+        address subject
+    ) external view returns (bool);
+}
+
 /// @title ChainlinkPriceProvider
 /// @notice Shared oracle that derives pair prices from per-token Chainlink USD feeds.
 /// @dev    All Markets call getPrice(tokenIn, tokenOut) to obtain a 18-decimal pair price.
@@ -37,6 +44,8 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
 
     /// @notice Per-token USD feed configuration.
     mapping(address token => FeedConfig config) public feeds;
+    /// @notice Chainlink Flags registry used to verify registered feed authenticity.
+    IChainlinkFlags public immutable FLAGS_REGISTRY;
 
     // -------------------------------------------------------------------------
     // Events
@@ -52,6 +61,7 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     error FeedNotRegistered(address token);
     error StalePrice(address token, uint256 updatedAt, uint256 threshold);
     error InvalidPrice(address token, int256 answer);
+    error UnofficialFeed(address feed);
     error ZeroAddress();
     error ZeroStalenessThreshold();
 
@@ -60,8 +70,12 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     // -------------------------------------------------------------------------
 
     constructor(
-        address owner
-    ) Ownable(owner) { }
+        address owner,
+        address flagsRegistry_
+    ) Ownable(owner) {
+        if (flagsRegistry_ == address(0)) revert ZeroAddress();
+        FLAGS_REGISTRY = IChainlinkFlags(flagsRegistry_);
+    }
 
     // -------------------------------------------------------------------------
     // External — read
@@ -88,11 +102,19 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
         return _getUsdPrice(token);
     }
 
+    /// @inheritdoc IPriceProvider
+    function isFeedRegistered(
+        address token
+    ) external view returns (bool registered) {
+        return address(feeds[token].feed) > address(0);
+    }
+
     // -------------------------------------------------------------------------
     // External — admin
     // -------------------------------------------------------------------------
 
     /// @notice Register or update a Chainlink USD feed for a token.
+    /// @dev Reverts unless `feed` is flagged as an official Chainlink feed proxy.
     /// @param token              ERC-20 token address.
     /// @param feed               Chainlink AggregatorV3 feed address (token/USD).
     /// @param stalenessThreshold Maximum acceptable feed age in seconds.
@@ -103,6 +125,7 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     ) external onlyOwner {
         if (token == address(0) || feed == address(0)) revert ZeroAddress();
         if (stalenessThreshold == 0) revert ZeroStalenessThreshold();
+        if (!FLAGS_REGISTRY.getFlag(feed)) revert UnofficialFeed(feed);
         feeds[token] = FeedConfig({ feed: IChainlinkFeed(feed), stalenessThreshold: stalenessThreshold });
         emit FeedRegistered(token, feed, stalenessThreshold);
     }

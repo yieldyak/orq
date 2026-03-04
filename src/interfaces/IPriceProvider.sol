@@ -21,4 +21,11 @@ interface IPriceProvider {
     function getUsdPrice(
         address token
     ) external view returns (uint256 usdPrice);
+
+    /// @notice Returns true when `token` has a registered feed config.
+    /// @param token ERC-20 token address.
+    /// @return registered True if a feed address is configured for `token`.
+    function isFeedRegistered(
+        address token
+    ) external view returns (bool registered);
 }
