@@ -51,6 +51,10 @@ price(tokenOut / tokenIn) = usdPrice(tokenOut) / usdPrice(tokenIn)
 
 All prices are normalised to 18 decimals. Each feed has a configurable staleness threshold; stale or non-positive answers revert.
 
+### Exchange-Rate Tokens
+
+Tokens with a native exchange rate (e.g. sAVAX, savUSD, aiUSD) or directional fair-value differences (e.g. avUSD's 5 BIP redemption fee) are priced purely via their Chainlink USD spot feeds. Native staking rates, redemption fees, and wrapped-token exchange rates are not factored into pricing. A future `IPriceProvider` implementation could incorporate these rates for more accurate quoting.
+
 ### Fees
 
 - Fee denominator: `1_000_000`. So `100 units = 1 BIP (0.01%)`, max `50_000 = 5%`.
