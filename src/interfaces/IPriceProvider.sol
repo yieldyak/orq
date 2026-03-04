@@ -4,6 +4,36 @@ pragma solidity 0.8.33;
 /// @title IPriceProvider
 /// @notice Shared oracle that derives pair prices from per-token USD feeds.
 interface IPriceProvider {
+    // -------------------------------------------------------------------------
+    // Events
+    // -------------------------------------------------------------------------
+
+    /// @notice Emitted when a token feed is registered or updated.
+    event FeedRegistered(address indexed token, address indexed feed, uint32 stalenessThreshold);
+    /// @notice Emitted when a token feed is removed.
+    event FeedRemoved(address indexed token);
+
+    // -------------------------------------------------------------------------
+    // Errors
+    // -------------------------------------------------------------------------
+
+    /// @notice Raised when a price is requested for a token with no configured feed.
+    error FeedNotRegistered(address token);
+    /// @notice Raised when a feed update is older than the configured threshold.
+    error StalePrice(address token, uint256 updatedAt, uint256 threshold);
+    /// @notice Raised when a feed answer is non-positive.
+    error InvalidPrice(address token, int256 answer);
+    /// @notice Raised when a feed address is not flagged as an official Chainlink feed proxy.
+    error UnofficialFeed(address feed);
+    /// @notice Raised when a zero address is supplied where non-zero is required.
+    error ZeroAddress();
+    /// @notice Raised when a zero staleness threshold is supplied.
+    error ZeroStalenessThreshold();
+
+    // -------------------------------------------------------------------------
+    // Read functions
+    // -------------------------------------------------------------------------
+
     /// @notice Returns the price of 1 whole unit of `tokenOut` denominated in `tokenIn`, with 18-decimal precision.
     /// @dev   For AVAX/USDC at $50: returns 50e18. For USDC/AVAX: returns 0.02e18.
     /// @param tokenIn  The quote currency (e.g. USDC).
@@ -28,4 +58,24 @@ interface IPriceProvider {
     function isFeedRegistered(
         address token
     ) external view returns (bool registered);
+
+    // -------------------------------------------------------------------------
+    // Write functions
+    // -------------------------------------------------------------------------
+
+    /// @notice Register or update a Chainlink USD feed for a token.
+    /// @param token ERC-20 token address.
+    /// @param feed Chainlink AggregatorV3 feed address (token/USD).
+    /// @param stalenessThreshold Maximum acceptable feed age in seconds.
+    function registerFeed(
+        address token,
+        address feed,
+        uint32 stalenessThreshold
+    ) external;
+
+    /// @notice Remove a token feed.
+    /// @param token ERC-20 token address.
+    function removeFeed(
+        address token
+    ) external;
 }

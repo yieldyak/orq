@@ -187,12 +187,12 @@ contract Market is IMarket, ReentrancyGuard {
     // -------------------------------------------------------------------------
 
     /// @inheritdoc IMarket
-    function tokenOut() external view returns (address) {
+    function tokenOut() external view override returns (address) {
         return TOKEN_OUT;
     }
 
     /// @inheritdoc IMarket
-    function tokenIn() external view returns (address) {
+    function tokenIn() external view override returns (address) {
         return TOKEN_IN;
     }
 
@@ -209,7 +209,7 @@ contract Market is IMarket, ReentrancyGuard {
     /// @inheritdoc IMarket
     function quote(
         uint256 amountIn
-    ) external view returns (uint256 amountOut, uint256 fee) {
+    ) external view override returns (uint256 amountOut, uint256 fee) {
         if (amountIn == 0) return (0, 0);
         uint256 price = PRICE_PROVIDER.getPrice(TOKEN_IN, TOKEN_OUT);
         uint256 gross = _tokenInToTokenOut(amountIn, price);
@@ -225,7 +225,7 @@ contract Market is IMarket, ReentrancyGuard {
     /// @inheritdoc IMarket
     function placeOrder(
         uint128 amount
-    ) external whenOrdersEnabled nonReentrant returns (uint256 orderId) {
+    ) external override whenOrdersEnabled nonReentrant returns (uint256 orderId) {
         if (amount == 0) revert ZeroAmount();
 
         // Check minimum order value via oracle (USD, 18 decimals).
@@ -259,7 +259,7 @@ contract Market is IMarket, ReentrancyGuard {
     /// @inheritdoc IMarket
     function cancelOrder(
         uint256 orderId
-    ) external nonReentrant {
+    ) external override nonReentrant {
         Order storage order = orders[orderId];
         if (order.owner != msg.sender) revert Unauthorized();
 
@@ -294,7 +294,7 @@ contract Market is IMarket, ReentrancyGuard {
     /// @inheritdoc IMarket
     function claimOrder(
         uint256 orderId
-    ) external nonReentrant {
+    ) external override nonReentrant {
         Order storage order = orders[orderId];
         if (order.filled != order.deposit || order.deposit == 0) revert OrderNotFilled();
 
@@ -312,7 +312,7 @@ contract Market is IMarket, ReentrancyGuard {
     /// @inheritdoc IMarket
     function swap(
         address receiver
-    ) external whenSwapEnabled nonReentrant returns (uint256 amountOut) {
+    ) external override whenSwapEnabled nonReentrant returns (uint256 amountOut) {
         uint256 tokenInReceived = _tokenInTransferIn();
         if (tokenInReceived == 0) revert ZeroAmount();
 

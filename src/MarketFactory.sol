@@ -17,48 +17,30 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     // -------------------------------------------------------------------------
 
     /// @notice Upper bound on swapFee: 50_000 = 5% (500 BIPs).
-    uint256 public constant MAX_SWAP_FEE = 50_000;
+    uint256 public constant override MAX_SWAP_FEE = 50_000;
 
     // -------------------------------------------------------------------------
     // Immutables
     // -------------------------------------------------------------------------
 
     /// @notice PriceProvider used when deploying markets. Fixed at construction.
-    address public immutable PRICE_PROVIDER;
+    address public immutable override PRICE_PROVIDER;
 
     // -------------------------------------------------------------------------
     // State
     // -------------------------------------------------------------------------
 
     /// @notice All markets deployed by this factory.
-    address[] public markets;
+    address[] public override markets;
 
     /// @notice Lookup: marketByPair[tokenIn][tokenOut] = deployed market address (address(0) if none).
-    mapping(address tokenIn => mapping(address tokenOut => address market)) public marketByPair;
+    mapping(address tokenIn => mapping(address tokenOut => address market)) public override marketByPair;
 
     /// @notice Returns true if the address is a market deployed by this factory.
-    mapping(address market => bool) public isDeployedMarket;
+    mapping(address market => bool) public override isDeployedMarket;
 
     /// @inheritdoc IMarketFactory
-    address public feeCollector;
-
-    // -------------------------------------------------------------------------
-    // Events
-    // -------------------------------------------------------------------------
-
-    event MarketDeployed(address indexed market, address indexed tokenOut, address indexed tokenIn);
-    event FeeCollectorUpdated(address oldValue, address newValue);
-
-    // -------------------------------------------------------------------------
-    // Errors
-    // -------------------------------------------------------------------------
-
-    error InvalidAddress();
-    error FeeTooHigh(uint256 fee, uint256 maxFee);
-    error MarketAlreadyExists(address tokenIn, address tokenOut);
-    error PriceFeedNotRegistered(address token);
-    error NotADeployedMarket(address market);
-    error NoChange();
+    address public override feeCollector;
 
     // -------------------------------------------------------------------------
     // Constructor
@@ -80,7 +62,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     // -------------------------------------------------------------------------
 
     /// @notice Number of markets deployed by this factory.
-    function deployedMarketsLength() external view returns (uint256) {
+    function deployedMarketsLength() external view override returns (uint256) {
         return markets.length;
     }
 
@@ -91,7 +73,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     function getMarket(
         address tokenIn,
         address tokenOut
-    ) external view returns (address market) {
+    ) external view override returns (address market) {
         return marketByPair[tokenIn][tokenOut];
     }
 
@@ -111,7 +93,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
         address tokenOut,
         uint256 swapFee,
         uint256 minOrderValue
-    ) external onlyOwner returns (address market) {
+    ) external override onlyOwner returns (address market) {
         if (tokenOut == address(0) || tokenIn == address(0)) revert InvalidAddress();
         if (swapFee > MAX_SWAP_FEE) revert FeeTooHigh(swapFee, MAX_SWAP_FEE);
         if (marketByPair[tokenIn][tokenOut] != address(0)) revert MarketAlreadyExists(tokenIn, tokenOut);
@@ -143,7 +125,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     /// @param newCollector New fee collector address.
     function updateFeeCollector(
         address newCollector
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (newCollector == address(0)) revert InvalidAddress();
         if (newCollector == feeCollector) revert NoChange();
         emit FeeCollectorUpdated(feeCollector, newCollector);
@@ -156,7 +138,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     function setMarketSwapFee(
         address market,
         uint256 newFee
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
         Market(market).updateSwapFee(newFee);
     }
@@ -167,7 +149,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     function setMarketMinOrderValue(
         address market,
         uint256 newValue
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
         Market(market).updateMinOrderValue(newValue);
     }
@@ -178,7 +160,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     function setMarketOrdersEnabled(
         address market,
         bool enabled
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
         Market(market).updateOrdersEnabled(enabled);
     }
@@ -189,7 +171,7 @@ contract MarketFactory is IMarketFactory, Ownable2Step {
     function setMarketSwapEnabled(
         address market,
         bool enabled
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
         Market(market).updateSwapEnabled(enabled);
     }

@@ -7,6 +7,9 @@ import { QBookRouter } from "../src/QBookRouter.sol";
 import { MarketFactory } from "../src/MarketFactory.sol";
 import { Market } from "../src/Market.sol";
 import { ChainlinkPriceProvider } from "../src/ChainlinkPriceProvider.sol";
+import { IQBookRouter } from "../src/interfaces/IQBookRouter.sol";
+import { IMarketFactory } from "../src/interfaces/IMarketFactory.sol";
+import { IPriceProvider } from "../src/interfaces/IPriceProvider.sol";
 import { MockERC20 } from "./mocks/MockERC20.sol";
 import { MockChainlinkFeed } from "./mocks/MockChainlinkFeed.sol";
 import { MockChainlinkFlags } from "./mocks/MockChainlinkFlags.sol";
@@ -125,7 +128,7 @@ contract QBookRouterTest is Test {
         vm.warp(block.timestamp + 3601);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ChainlinkPriceProvider.StalePrice.selector, address(usdc), usdcUsdFeed.updatedAt(), uint32(3600)
+                IPriceProvider.StalePrice.selector, address(usdc), usdcUsdFeed.updatedAt(), uint32(3600)
             )
         );
         priceProvider.getPrice(address(usdc), address(avax));
@@ -133,13 +136,13 @@ contract QBookRouterTest is Test {
 
     function test_priceProvider_negativePrice_reverts() public {
         avaxUsdFeed.setAnswer(-1);
-        vm.expectRevert(abi.encodeWithSelector(ChainlinkPriceProvider.InvalidPrice.selector, address(avax), int256(-1)));
+        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.InvalidPrice.selector, address(avax), int256(-1)));
         priceProvider.getPrice(address(usdc), address(avax));
     }
 
     function test_priceProvider_unregisteredToken_reverts() public {
         address unknown = makeAddr("unknown");
-        vm.expectRevert(abi.encodeWithSelector(ChainlinkPriceProvider.FeedNotRegistered.selector, unknown));
+        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.FeedNotRegistered.selector, unknown));
         priceProvider.getPrice(address(usdc), unknown);
     }
 
@@ -150,14 +153,14 @@ contract QBookRouterTest is Test {
     }
 
     function test_priceProvider_constructor_reverts_zeroFlagsRegistry() public {
-        vm.expectRevert(abi.encodeWithSelector(ChainlinkPriceProvider.ZeroAddress.selector));
+        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.ZeroAddress.selector));
         new ChainlinkPriceProvider(owner, address(0));
     }
 
     function test_priceProvider_registerFeed_reverts_unofficialFeed() public {
         MockChainlinkFeed unofficialFeed = new MockChainlinkFeed(8, 2e8);
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(ChainlinkPriceProvider.UnofficialFeed.selector, address(unofficialFeed)));
+        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.UnofficialFeed.selector, address(unofficialFeed)));
         priceProvider.registerFeed(address(avax), address(unofficialFeed), 3600);
     }
 
@@ -165,7 +168,7 @@ contract QBookRouterTest is Test {
         vm.prank(owner);
         priceProvider.removeFeed(address(avax));
 
-        vm.expectRevert(abi.encodeWithSelector(ChainlinkPriceProvider.FeedNotRegistered.selector, address(avax)));
+        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.FeedNotRegistered.selector, address(avax)));
         priceProvider.getPrice(address(usdc), address(avax));
     }
 
@@ -195,13 +198,13 @@ contract QBookRouterTest is Test {
     function test_factory_deployMarket_emitsEvent() public {
         vm.prank(owner);
         vm.expectEmit(false, true, true, false);
-        emit MarketFactory.MarketDeployed(address(0), address(avax), address(usdc));
+        emit IMarketFactory.MarketDeployed(address(0), address(avax), address(usdc));
         factory.deployMarket(address(usdc), address(avax), 0, 0);
     }
 
     function test_factory_deployMarket_reverts_feeTooHigh() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.FeeTooHigh.selector, 50_001, 50_000));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.FeeTooHigh.selector, 50_001, 50_000));
         factory.deployMarket(address(usdc), address(avax), 50_001, 0);
     }
 
@@ -214,7 +217,7 @@ contract QBookRouterTest is Test {
     function test_factory_deployMarket_reverts_missingPriceFeed() public {
         address noFeedToken = address(new MockERC20("No Feed Token", "NOF", 18));
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.PriceFeedNotRegistered.selector, noFeedToken));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.PriceFeedNotRegistered.selector, noFeedToken));
         factory.deployMarket(address(usdc), noFeedToken, 0, 0);
     }
 
@@ -239,7 +242,7 @@ contract QBookRouterTest is Test {
 
         vm.prank(owner);
         vm.expectRevert(
-            abi.encodeWithSelector(MarketFactory.MarketAlreadyExists.selector, address(usdc), address(avax))
+            abi.encodeWithSelector(IMarketFactory.MarketAlreadyExists.selector, address(usdc), address(avax))
         );
         factory.deployMarket(address(usdc), address(avax), 0, 0);
     }
@@ -261,20 +264,20 @@ contract QBookRouterTest is Test {
         address newCollector = makeAddr("newCollector");
         vm.prank(owner);
         vm.expectEmit(false, false, false, true);
-        emit MarketFactory.FeeCollectorUpdated(feeCollector, newCollector);
+        emit IMarketFactory.FeeCollectorUpdated(feeCollector, newCollector);
         factory.updateFeeCollector(newCollector);
         assertEq(factory.feeCollector(), newCollector);
     }
 
     function test_factory_updateFeeCollector_reverts_zeroAddress() public {
         vm.prank(owner);
-        vm.expectRevert(MarketFactory.InvalidAddress.selector);
+        vm.expectRevert(IMarketFactory.InvalidAddress.selector);
         factory.updateFeeCollector(address(0));
     }
 
     function test_factory_updateFeeCollector_reverts_noChange() public {
         vm.prank(owner);
-        vm.expectRevert(MarketFactory.NoChange.selector);
+        vm.expectRevert(IMarketFactory.NoChange.selector);
         factory.updateFeeCollector(feeCollector);
     }
 
@@ -343,7 +346,7 @@ contract QBookRouterTest is Test {
 
     function test_factory_setMarketSwapFee_reverts_notDeployedMarket() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.NotADeployedMarket.selector, address(0xdead)));
         factory.setMarketSwapFee(address(0xdead), 500);
     }
 
@@ -364,7 +367,7 @@ contract QBookRouterTest is Test {
 
     function test_factory_setMarketMinOrderValue_reverts_notDeployedMarket() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.NotADeployedMarket.selector, address(0xdead)));
         factory.setMarketMinOrderValue(address(0xdead), 100e18);
     }
 
@@ -378,7 +381,7 @@ contract QBookRouterTest is Test {
 
     function test_factory_setMarketOrdersEnabled_reverts_notDeployedMarket() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.NotADeployedMarket.selector, address(0xdead)));
         factory.setMarketOrdersEnabled(address(0xdead), false);
     }
 
@@ -392,7 +395,7 @@ contract QBookRouterTest is Test {
 
     function test_factory_setMarketSwapEnabled_reverts_notDeployedMarket() public {
         vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        vm.expectRevert(abi.encodeWithSelector(IMarketFactory.NotADeployedMarket.selector, address(0xdead)));
         factory.setMarketSwapEnabled(address(0xdead), false);
     }
 
@@ -414,7 +417,7 @@ contract QBookRouterTest is Test {
     }
 
     function test_qBookRouter_constructor_reverts_zeroFactory() public {
-        vm.expectRevert(abi.encodeWithSelector(QBookRouter.InvalidAddress.selector));
+        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.InvalidAddress.selector));
         new QBookRouter(owner, address(0));
     }
 
@@ -443,7 +446,7 @@ contract QBookRouterTest is Test {
         _deployMarket(address(avax), address(usdc), 0);
         _deployMarket(address(btc), address(usdc), 0);
 
-        QBookRouter.MarketInfo[] memory all = qBook.getAllMarkets();
+        IQBookRouter.MarketInfo[] memory all = qBook.getAllMarkets();
         assertEq(all.length, 2);
         assertEq(all[0].tokenOut, address(avax));
         assertEq(all[1].tokenOut, address(btc));
@@ -465,7 +468,7 @@ contract QBookRouterTest is Test {
     }
 
     function test_queueBook_quote_reverts_marketNotFound() public {
-        vm.expectRevert(abi.encodeWithSelector(QBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
+        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
         qBook.quote(address(usdc), address(avax), 50e6);
     }
 
@@ -501,7 +504,7 @@ contract QBookRouterTest is Test {
         vm.startPrank(taker);
         usdc.approve(address(qBook), 100e6);
         // minAmountOut = 2e18, but with 1 BIP fee output is slightly less.
-        vm.expectRevert(abi.encodeWithSelector(QBookRouter.InsufficientOutput.selector, 2e18 - 2e18 / 10_000, 2e18));
+        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.InsufficientOutput.selector, 2e18 - 2e18 / 10_000, 2e18));
         qBook.swap(address(usdc), address(avax), 100e6, 2e18, taker);
         vm.stopPrank();
     }
@@ -509,7 +512,7 @@ contract QBookRouterTest is Test {
     function test_queueBook_swap_reverts_marketNotFound() public {
         vm.startPrank(taker);
         usdc.approve(address(qBook), 100e6);
-        vm.expectRevert(abi.encodeWithSelector(QBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
+        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
         qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
         vm.stopPrank();
     }

@@ -48,24 +48,6 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     IChainlinkFlags public immutable FLAGS_REGISTRY;
 
     // -------------------------------------------------------------------------
-    // Events
-    // -------------------------------------------------------------------------
-
-    event FeedRegistered(address indexed token, address indexed feed, uint32 stalenessThreshold);
-    event FeedRemoved(address indexed token);
-
-    // -------------------------------------------------------------------------
-    // Errors
-    // -------------------------------------------------------------------------
-
-    error FeedNotRegistered(address token);
-    error StalePrice(address token, uint256 updatedAt, uint256 threshold);
-    error InvalidPrice(address token, int256 answer);
-    error UnofficialFeed(address feed);
-    error ZeroAddress();
-    error ZeroStalenessThreshold();
-
-    // -------------------------------------------------------------------------
     // Constructor
     // -------------------------------------------------------------------------
 
@@ -86,7 +68,7 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     function getPrice(
         address tokenIn,
         address tokenOut
-    ) external view returns (uint256 price) {
+    ) external view override returns (uint256 price) {
         uint256 priceIn = _getUsdPrice(tokenIn);
         uint256 priceOut = _getUsdPrice(tokenOut);
 
@@ -98,14 +80,14 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     /// @inheritdoc IPriceProvider
     function getUsdPrice(
         address token
-    ) external view returns (uint256 usdPrice) {
+    ) external view override returns (uint256 usdPrice) {
         return _getUsdPrice(token);
     }
 
     /// @inheritdoc IPriceProvider
     function isFeedRegistered(
         address token
-    ) external view returns (bool registered) {
+    ) external view override returns (bool registered) {
         return address(feeds[token].feed) > address(0);
     }
 
@@ -122,7 +104,7 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
         address token,
         address feed,
         uint32 stalenessThreshold
-    ) external onlyOwner {
+    ) external override onlyOwner {
         if (token == address(0) || feed == address(0)) revert ZeroAddress();
         if (stalenessThreshold == 0) revert ZeroStalenessThreshold();
         if (!FLAGS_REGISTRY.getFlag(feed)) revert UnofficialFeed(feed);
@@ -134,7 +116,7 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     /// @param token ERC-20 token address.
     function removeFeed(
         address token
-    ) external onlyOwner {
+    ) external override onlyOwner {
         delete feeds[token];
         emit FeedRemoved(token);
     }
