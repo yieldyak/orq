@@ -3,11 +3,14 @@ pragma solidity 0.8.33;
 
 import { Ownable2Step, Ownable } from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
+import { IMarketFactory } from "./interfaces/IMarketFactory.sol";
 import { Market } from "./Market.sol";
 
 /// @title MarketFactory
-/// @notice Deploys and validates new Market contracts with standard parameter guards.
-contract MarketFactory is Ownable2Step {
+/// @notice Deploys and administers Market contracts. The factory is the sole owner of every
+///         market it deploys; all market configuration changes must flow through this contract.
+///         A single global fee collector applies to swap fees across all markets.
+contract MarketFactory is IMarketFactory, Ownable2Step {
     // -------------------------------------------------------------------------
     // Constants
     // -------------------------------------------------------------------------
@@ -32,11 +35,18 @@ contract MarketFactory is Ownable2Step {
     /// @notice Lookup: marketByPair[tokenIn][tokenOut] = deployed market address (address(0) if none).
     mapping(address tokenIn => mapping(address tokenOut => address market)) public marketByPair;
 
+    /// @notice Returns true if the address is a market deployed by this factory.
+    mapping(address market => bool) public isDeployedMarket;
+
+    /// @inheritdoc IMarketFactory
+    address public feeCollector;
+
     // -------------------------------------------------------------------------
     // Events
     // -------------------------------------------------------------------------
 
     event MarketDeployed(address indexed market, address indexed tokenOut, address indexed tokenIn);
+    event FeeCollectorUpdated(address oldValue, address newValue);
 
     // -------------------------------------------------------------------------
     // Errors
@@ -45,6 +55,8 @@ contract MarketFactory is Ownable2Step {
     error InvalidAddress();
     error FeeTooHigh(uint256 fee, uint256 maxFee);
     error MarketAlreadyExists(address tokenIn, address tokenOut);
+    error NotADeployedMarket(address market);
+    error NoChange();
 
     // -------------------------------------------------------------------------
     // Constructor
@@ -52,10 +64,13 @@ contract MarketFactory is Ownable2Step {
 
     constructor(
         address owner,
-        address priceProvider_
+        address priceProvider_,
+        address feeCollector_
     ) Ownable(owner) {
         if (priceProvider_ == address(0)) revert InvalidAddress();
+        if (feeCollector_ == address(0)) revert InvalidAddress();
         PRICE_PROVIDER = priceProvider_;
+        feeCollector = feeCollector_;
     }
 
     // -------------------------------------------------------------------------
@@ -82,25 +97,19 @@ contract MarketFactory is Ownable2Step {
     // External — admin
     // -------------------------------------------------------------------------
 
-    /// @notice Deploy a new Market with validated parameters.
+    /// @notice Deploy a new Market owned by this factory.
     /// @param tokenIn        Token takers pay and makers claim.
     /// @param tokenOut       Token makers deposit and takers receive.
-    /// @param feeCollector   Address that receives swap fees.
     /// @param swapFee        Fee in FEE_DIVISOR units (100 = 1 BIP). Max MAX_SWAP_FEE.
     /// @param minOrderValue  Minimum order value in USD (18 decimals, 0 to disable).
-    /// @param marketOwner    Owner of the deployed Market.
     /// @return market        Address of the deployed Market.
     function deployMarket(
         address tokenIn,
         address tokenOut,
-        address feeCollector,
         uint256 swapFee,
-        uint256 minOrderValue,
-        address marketOwner
+        uint256 minOrderValue
     ) external onlyOwner returns (address market) {
         if (tokenOut == address(0) || tokenIn == address(0)) revert InvalidAddress();
-        if (feeCollector == address(0)) revert InvalidAddress();
-        if (marketOwner == address(0)) revert InvalidAddress();
         if (swapFee > MAX_SWAP_FEE) revert FeeTooHigh(swapFee, MAX_SWAP_FEE);
         if (marketByPair[tokenIn][tokenOut] != address(0)) revert MarketAlreadyExists(tokenIn, tokenOut);
 
@@ -110,8 +119,7 @@ contract MarketFactory is Ownable2Step {
                     tokenOut: tokenOut,
                     tokenIn: tokenIn,
                     priceProvider: PRICE_PROVIDER,
-                    feeCollector: feeCollector,
-                    owner: marketOwner,
+                    factory: address(this),
                     swapFee: swapFee,
                     minOrderValue: minOrderValue,
                     ordersEnabled: true,
@@ -120,8 +128,64 @@ contract MarketFactory is Ownable2Step {
             )
         );
 
+        isDeployedMarket[market] = true;
         marketByPair[tokenIn][tokenOut] = market;
         markets.push(market);
         emit MarketDeployed(market, tokenOut, tokenIn);
+    }
+
+    /// @notice Update the global fee collector address applied to all markets.
+    /// @param newCollector New fee collector address.
+    function updateFeeCollector(
+        address newCollector
+    ) external onlyOwner {
+        if (newCollector == address(0)) revert InvalidAddress();
+        if (newCollector == feeCollector) revert NoChange();
+        emit FeeCollectorUpdated(feeCollector, newCollector);
+        feeCollector = newCollector;
+    }
+
+    /// @notice Update the swap fee for a specific market.
+    /// @param market  Address of the deployed market to update.
+    /// @param newFee  New fee in FEE_DIVISOR units. Max Market.FEE_DIVISOR - 1.
+    function setMarketSwapFee(
+        address market,
+        uint256 newFee
+    ) external onlyOwner {
+        if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
+        Market(market).updateSwapFee(newFee);
+    }
+
+    /// @notice Update the minimum order value for a specific market.
+    /// @param market    Address of the deployed market to update.
+    /// @param newValue  New minimum order value in USD (18 decimals). 0 disables the check.
+    function setMarketMinOrderValue(
+        address market,
+        uint256 newValue
+    ) external onlyOwner {
+        if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
+        Market(market).updateMinOrderValue(newValue);
+    }
+
+    /// @notice Enable or disable order placement for a specific market.
+    /// @param market   Address of the deployed market to update.
+    /// @param enabled  True to allow orders, false to pause.
+    function setMarketOrdersEnabled(
+        address market,
+        bool enabled
+    ) external onlyOwner {
+        if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
+        Market(market).updateOrdersEnabled(enabled);
+    }
+
+    /// @notice Enable or disable swapping for a specific market.
+    /// @param market   Address of the deployed market to update.
+    /// @param enabled  True to allow swaps, false to pause.
+    function setMarketSwapEnabled(
+        address market,
+        bool enabled
+    ) external onlyOwner {
+        if (!isDeployedMarket[market]) revert NotADeployedMarket(market);
+        Market(market).updateSwapEnabled(enabled);
     }
 }

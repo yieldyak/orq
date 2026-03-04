@@ -49,6 +49,17 @@ contract MockPriceProvider is IPriceProvider {
     }
 }
 
+/// @dev Minimal factory stub satisfying IMarketFactory.feeCollector() for Market unit tests.
+contract MockMarketFactory {
+    address public feeCollector;
+
+    constructor(
+        address fc
+    ) {
+        feeCollector = fc;
+    }
+}
+
 /// @title MarketTest
 /// @notice Comprehensive unit tests for Market.sol.
 contract MarketTest is Test {
@@ -61,9 +72,9 @@ contract MarketTest is Test {
     MockERC20 internal avax;
     MockERC20 internal usdc;
     MockPriceProvider internal oracle;
+    MockMarketFactory internal mockFactory;
     Market internal market;
 
-    address internal owner = makeAddr("owner");
     address internal feeCollector = makeAddr("feeCollector");
     address internal maker1 = makeAddr("maker1");
     address internal maker2 = makeAddr("maker2");
@@ -77,14 +88,14 @@ contract MarketTest is Test {
         avax = new MockERC20("Wrapped AVAX", "WAVAX", 18);
         usdc = new MockERC20("USD Coin", "USDC", 6);
         oracle = new MockPriceProvider(AVAX_PRICE);
+        mockFactory = new MockMarketFactory(feeCollector);
 
         market = new Market(
             Market.MarketSettings({
                 tokenOut: address(avax),
                 tokenIn: address(usdc),
                 priceProvider: address(oracle),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: 0, // zero fee by default; set per-test when needed
                 minOrderValue: 0,
                 ordersEnabled: true,
@@ -139,6 +150,7 @@ contract MarketTest is Test {
         assertEq(market.tokenOut(), address(avax));
         assertEq(market.tokenIn(), address(usdc));
         assertEq(market.priceProvider(), address(oracle));
+        assertEq(market.FACTORY(), address(mockFactory));
         assertEq(market.feeCollector(), feeCollector);
         assertEq(market.swapFee(), 0);
         assertEq(market.minOrderValue(), 0);
@@ -165,8 +177,7 @@ contract MarketTest is Test {
                 tokenOut: address(0),
                 tokenIn: address(usdc),
                 priceProvider: address(oracle),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: 0,
                 minOrderValue: 0,
                 ordersEnabled: true,
@@ -183,8 +194,7 @@ contract MarketTest is Test {
                 tokenOut: address(avax),
                 tokenIn: address(usdc),
                 priceProvider: address(oracle),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: tooHighFee,
                 minOrderValue: 0,
                 ordersEnabled: true,
@@ -241,7 +251,7 @@ contract MarketTest is Test {
     }
 
     function test_placeOrder_reverts_ordersDisabled() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateOrdersEnabled(false);
 
         vm.prank(maker1);
@@ -250,7 +260,7 @@ contract MarketTest is Test {
     }
 
     function test_placeOrder_reverts_belowMinValue() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         // min order value = $100 (18-decimal USD)
         market.updateMinOrderValue(100e18);
 
@@ -261,7 +271,7 @@ contract MarketTest is Test {
     }
 
     function test_placeOrder_passesMinValue() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateMinOrderValue(100e18);
 
         // 3 AVAX @ $50 = $150 >= $100 min
@@ -281,8 +291,7 @@ contract MarketTest is Test {
                 tokenOut: address(usdc),
                 tokenIn: address(avax),
                 priceProvider: address(usdcOracle),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: 0,
                 minOrderValue: 100e18, // $100
                 ordersEnabled: true,
@@ -334,7 +343,7 @@ contract MarketTest is Test {
     function test_quote_withFee() public {
         _placeOrder(maker1, 10e18); // 10 AVAX liquidity
         // 1 BIP = 100 units (FEE_DIVISOR = 1_000_000)
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateSwapFee(100); // 1 BIP = 0.01%
 
         (uint256 amountOut, uint256 fee) = market.quote(100e6);
@@ -433,7 +442,7 @@ contract MarketTest is Test {
     }
 
     function test_swap_reverts_swapDisabled() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateSwapEnabled(false);
 
         vm.prank(taker);
@@ -452,7 +461,7 @@ contract MarketTest is Test {
     }
 
     function test_swap_withFee_feeCollectorReceivesFee() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateSwapFee(1000); // 10 BIPs = 0.1%
 
         _placeOrder(maker1, 10e18);
@@ -642,8 +651,7 @@ contract MarketTest is Test {
                 tokenOut: address(tokenA),
                 tokenIn: address(tokenB),
                 priceProvider: address(oracleAb),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: 0,
                 minOrderValue: 0,
                 ordersEnabled: true,
@@ -685,8 +693,7 @@ contract MarketTest is Test {
                 tokenOut: address(usdc),
                 tokenIn: address(avax),
                 priceProvider: address(inverseOracle),
-                feeCollector: feeCollector,
-                owner: owner,
+                factory: address(mockFactory),
                 swapFee: 0,
                 minOrderValue: 0,
                 ordersEnabled: true,
@@ -720,7 +727,7 @@ contract MarketTest is Test {
     // -------------------------------------------------------------------------
 
     function test_updateSwapFee() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         vm.expectEmit(false, false, false, true, address(market));
         emit Market.UpdateSwapFee(0, 500);
         market.updateSwapFee(500);
@@ -729,51 +736,38 @@ contract MarketTest is Test {
 
     function test_updateSwapFee_reverts_tooHigh() public {
         uint256 tooHighFee = market.FEE_DIVISOR();
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         vm.expectRevert(abi.encodeWithSelector(Market.InvalidFee.selector, tooHighFee, tooHighFee - 1));
         market.updateSwapFee(tooHighFee);
     }
 
     function test_updateSwapFee_reverts_noChange() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         vm.expectRevert(Market.NoChange.selector);
         market.updateSwapFee(0);
     }
 
     function test_updateMinOrderValue() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateMinOrderValue(100e18);
         assertEq(market.minOrderValue(), 100e18);
     }
 
-    function test_updateFeeCollector() public {
-        address newCollector = makeAddr("newCollector");
-        vm.prank(owner);
-        market.updateFeeCollector(newCollector);
-        assertEq(market.feeCollector(), newCollector);
-    }
-
-    function test_updateFeeCollector_reverts_zeroAddress() public {
-        vm.prank(owner);
-        vm.expectRevert(Market.InvalidAddress.selector);
-        market.updateFeeCollector(address(0));
-    }
-
     function test_updateOrdersEnabled() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateOrdersEnabled(false);
         assertFalse(market.ordersEnabled());
     }
 
     function test_updateSwapEnabled() public {
-        vm.prank(owner);
+        vm.prank(address(mockFactory));
         market.updateSwapEnabled(false);
         assertFalse(market.swapEnabled());
     }
 
-    function test_adminFunctions_revertForNonOwner() public {
+    function test_adminFunctions_revertForNonFactory() public {
         vm.startPrank(maker1);
-        vm.expectRevert();
+        vm.expectRevert(Market.OnlyFactory.selector);
         market.updateSwapFee(100);
         vm.stopPrank();
     }

@@ -4,10 +4,10 @@ pragma solidity 0.8.33;
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IERC20Metadata } from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import { Ownable2Step, Ownable } from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import { IMarket } from "./interfaces/IMarket.sol";
+import { IMarketFactory } from "./interfaces/IMarketFactory.sol";
 import { IPriceProvider } from "./interfaces/IPriceProvider.sol";
 
 /// @title Market
@@ -23,7 +23,9 @@ import { IPriceProvider } from "./interfaces/IPriceProvider.sol";
 ///   - Fee divisor is 1_000_000 so fees can be set below 1 BIP (100 units = 1 BIP).
 ///   - minOrderValue is denominated in USD (18 decimals) and checked via oracle at placement time.
 ///   - Order IDs use uint48, supporting up to ~281 trillion orders per market.
-contract Market is IMarket, Ownable2Step, ReentrancyGuard {
+///   - The deploying factory is the immutable admin; all configuration calls flow through the factory.
+///   - The fee collector address is sourced from the factory at swap time so it is always current.
+contract Market is IMarket, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     // -------------------------------------------------------------------------
@@ -55,12 +57,13 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Parameters for constructing a Market.
+    /// @dev `factory` is the immutable admin authority and the source of the global fee collector
+    ///      address at swap time.
     struct MarketSettings {
         address tokenOut;
         address tokenIn;
         address priceProvider;
-        address feeCollector;
-        address owner;
+        address factory;
         uint256 swapFee;
         uint256 minOrderValue;
         bool ordersEnabled;
@@ -74,6 +77,10 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     address internal immutable TOKEN_OUT;
     address internal immutable TOKEN_IN;
     IPriceProvider internal immutable PRICE_PROVIDER;
+
+    /// @notice The factory that deployed this market. The sole admin authority, enforced by the
+    ///         `onlyFactory` modifier. Also the source of the global fee collector address.
+    address public immutable FACTORY;
 
     /// @dev Decimal count of tokenOut. Used in price conversion math.
     uint256 internal immutable TOKEN_OUT_DECIMALS;
@@ -103,9 +110,6 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     /// @notice Minimum order value denominated in USD (18 decimals). 0 disables the check.
     uint256 public minOrderValue;
 
-    /// @notice Address that receives swap fees.
-    address public feeCollector;
-
     /// @notice Whether new orders can be placed.
     bool public ordersEnabled;
 
@@ -118,7 +122,6 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
 
     event UpdateSwapFee(uint256 oldValue, uint256 newValue);
     event UpdateMinOrderValue(uint256 oldValue, uint256 newValue);
-    event UpdateFeeCollector(address oldValue, address newValue);
     event UpdateOrdersEnabled(bool newValue);
     event UpdateSwapEnabled(bool newValue);
 
@@ -130,6 +133,7 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     error InvalidAddress();
     error NoChange();
     error OrderCountExceeded();
+    error OnlyFactory();
 
     // -------------------------------------------------------------------------
     // Constructor
@@ -137,16 +141,16 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
 
     constructor(
         MarketSettings memory s
-    ) Ownable(s.owner) {
+    ) {
         if (s.tokenOut == address(0) || s.tokenIn == address(0)) revert InvalidAddress();
         if (s.priceProvider == address(0)) revert InvalidAddress();
-        if (s.feeCollector == address(0)) revert InvalidAddress();
+        if (s.factory == address(0)) revert InvalidAddress();
         if (s.swapFee >= FEE_DIVISOR) revert InvalidFee(s.swapFee, FEE_DIVISOR - 1);
 
         TOKEN_OUT = s.tokenOut;
         TOKEN_IN = s.tokenIn;
         PRICE_PROVIDER = IPriceProvider(s.priceProvider);
-        feeCollector = s.feeCollector;
+        FACTORY = s.factory;
         swapFee = s.swapFee;
         minOrderValue = s.minOrderValue;
         ordersEnabled = s.ordersEnabled;
@@ -162,6 +166,11 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     // -------------------------------------------------------------------------
     // Modifiers
     // -------------------------------------------------------------------------
+
+    modifier onlyFactory() {
+        _checkFactory();
+        _;
+    }
 
     modifier whenOrdersEnabled() {
         _checkOrdersEnabled();
@@ -190,6 +199,11 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     /// @notice The shared PriceProvider used for oracle pricing.
     function priceProvider() external view returns (address) {
         return address(PRICE_PROVIDER);
+    }
+
+    /// @notice The address that receives swap fees. Sourced from the factory at call time.
+    function feeCollector() external view returns (address) {
+        return IMarketFactory(FACTORY).feeCollector();
     }
 
     /// @inheritdoc IMarket
@@ -349,7 +363,7 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
         if (remaining > 0) revert InsufficientLiquidity();
 
         IERC20(TOKEN_OUT).safeTransfer(receiver, amountOut);
-        if (fee > 0) IERC20(TOKEN_OUT).safeTransfer(feeCollector, fee);
+        if (fee > 0) IERC20(TOKEN_OUT).safeTransfer(IMarketFactory(FACTORY).feeCollector(), fee);
 
         emit Swap(msg.sender, receiver, tokenInReceived, amountOut);
     }
@@ -359,9 +373,10 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     // -------------------------------------------------------------------------
 
     /// @notice Update the swap fee. Max value is FEE_DIVISOR - 1.
+    /// @dev Only callable by the factory via the factory's setMarketSwapFee forwarder.
     function updateSwapFee(
         uint256 newFee
-    ) external onlyOwner {
+    ) external onlyFactory {
         if (newFee >= FEE_DIVISOR) revert InvalidFee(newFee, FEE_DIVISOR - 1);
         if (newFee == swapFee) revert NoChange();
         emit UpdateSwapFee(swapFee, newFee);
@@ -369,37 +384,30 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Update the minimum order value (USD, 18 decimals). 0 disables the check.
+    /// @dev Only callable by the factory via the factory's setMarketMinOrderValue forwarder.
     function updateMinOrderValue(
         uint256 newValue
-    ) external onlyOwner {
+    ) external onlyFactory {
         if (newValue == minOrderValue) revert NoChange();
         emit UpdateMinOrderValue(minOrderValue, newValue);
         minOrderValue = newValue;
     }
 
-    /// @notice Update the fee collector address.
-    function updateFeeCollector(
-        address newCollector
-    ) external onlyOwner {
-        if (newCollector == address(0)) revert InvalidAddress();
-        if (newCollector == feeCollector) revert NoChange();
-        emit UpdateFeeCollector(feeCollector, newCollector);
-        feeCollector = newCollector;
-    }
-
     /// @notice Enable or disable order placement.
+    /// @dev Only callable by the factory via the factory's setMarketOrdersEnabled forwarder.
     function updateOrdersEnabled(
         bool enabled
-    ) external onlyOwner {
+    ) external onlyFactory {
         if (enabled == ordersEnabled) revert NoChange();
         ordersEnabled = enabled;
         emit UpdateOrdersEnabled(enabled);
     }
 
     /// @notice Enable or disable swapping.
+    /// @dev Only callable by the factory via the factory's setMarketSwapEnabled forwarder.
     function updateSwapEnabled(
         bool enabled
-    ) external onlyOwner {
+    ) external onlyFactory {
         if (enabled == swapEnabled) revert NoChange();
         swapEnabled = enabled;
         emit UpdateSwapEnabled(enabled);
@@ -408,6 +416,10 @@ contract Market is IMarket, Ownable2Step, ReentrancyGuard {
     // -------------------------------------------------------------------------
     // Internal
     // -------------------------------------------------------------------------
+
+    function _checkFactory() internal view {
+        if (msg.sender != FACTORY) revert OnlyFactory();
+    }
 
     function _checkOrdersEnabled() internal view {
         if (!ordersEnabled) revert OrdersDisabled();

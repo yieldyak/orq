@@ -57,7 +57,7 @@ contract QBookRouterTest is Test {
         priceProvider.registerFeed(address(btc), address(btcUsdFeed), 3600);
         vm.stopPrank();
 
-        factory = new MarketFactory(owner, address(priceProvider));
+        factory = new MarketFactory(owner, address(priceProvider), feeCollector);
         qBook = new QBookRouter(owner, address(factory));
 
         // Fund actors.
@@ -76,7 +76,7 @@ contract QBookRouterTest is Test {
         uint256 fee
     ) internal returns (address market) {
         vm.prank(owner);
-        market = factory.deployMarket(tokenIn, tokenOut, feeCollector, fee, 0, owner);
+        market = factory.deployMarket(tokenIn, tokenOut, fee, 0);
     }
 
     function _placeMakerOrder(
@@ -151,7 +151,7 @@ contract QBookRouterTest is Test {
     }
 
     // -------------------------------------------------------------------------
-    // MarketFactory
+    // MarketFactory — deployment
     // -------------------------------------------------------------------------
 
     function test_factory_deployMarket_basicProperties() public {
@@ -162,27 +162,34 @@ contract QBookRouterTest is Test {
         assertEq(m.tokenIn(), address(usdc));
         assertEq(m.priceProvider(), address(priceProvider));
         assertEq(m.feeCollector(), feeCollector);
+        assertEq(m.FACTORY(), address(factory));
         assertTrue(m.ordersEnabled());
         assertTrue(m.swapEnabled());
+    }
+
+    function test_factory_deployMarket_marketOwnedByFactory() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+        assertEq(Market(marketAddr).FACTORY(), address(factory));
+        assertTrue(factory.isDeployedMarket(marketAddr));
     }
 
     function test_factory_deployMarket_emitsEvent() public {
         vm.prank(owner);
         vm.expectEmit(false, true, true, false);
         emit MarketFactory.MarketDeployed(address(0), address(avax), address(usdc));
-        factory.deployMarket(address(usdc), address(avax), feeCollector, 0, 0, owner);
+        factory.deployMarket(address(usdc), address(avax), 0, 0);
     }
 
     function test_factory_deployMarket_reverts_feeTooHigh() public {
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(MarketFactory.FeeTooHigh.selector, 50_001, 50_000));
-        factory.deployMarket(address(usdc), address(avax), feeCollector, 50_001, 0, owner);
+        factory.deployMarket(address(usdc), address(avax), 50_001, 0);
     }
 
     function test_factory_deployMarket_reverts_onlyOwner() public {
         vm.prank(stranger);
         vm.expectRevert();
-        factory.deployMarket(address(usdc), address(avax), feeCollector, 0, 0, owner);
+        factory.deployMarket(address(usdc), address(avax), 0, 0);
     }
 
     function test_factory_deployedMarketsLength() public {
@@ -202,18 +209,174 @@ contract QBookRouterTest is Test {
 
     function test_factory_deployMarket_reverts_duplicatePair() public {
         vm.prank(owner);
-        factory.deployMarket(address(usdc), address(avax), feeCollector, 0, 0, owner);
+        factory.deployMarket(address(usdc), address(avax), 0, 0);
 
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(MarketFactory.MarketAlreadyExists.selector, address(usdc), address(avax))
         );
-        factory.deployMarket(address(usdc), address(avax), feeCollector, 0, 0, owner);
+        factory.deployMarket(address(usdc), address(avax), 0, 0);
     }
 
     /// @dev Price provider is immutable — the public accessor reflects constructor value.
     function test_factory_priceProvider_isImmutable() public view {
         assertEq(factory.PRICE_PROVIDER(), address(priceProvider));
+    }
+
+    // -------------------------------------------------------------------------
+    // MarketFactory — global fee collector
+    // -------------------------------------------------------------------------
+
+    function test_factory_feeCollector_setOnConstruction() public view {
+        assertEq(factory.feeCollector(), feeCollector);
+    }
+
+    function test_factory_updateFeeCollector() public {
+        address newCollector = makeAddr("newCollector");
+        vm.prank(owner);
+        vm.expectEmit(false, false, false, true);
+        emit MarketFactory.FeeCollectorUpdated(feeCollector, newCollector);
+        factory.updateFeeCollector(newCollector);
+        assertEq(factory.feeCollector(), newCollector);
+    }
+
+    function test_factory_updateFeeCollector_reverts_zeroAddress() public {
+        vm.prank(owner);
+        vm.expectRevert(MarketFactory.InvalidAddress.selector);
+        factory.updateFeeCollector(address(0));
+    }
+
+    function test_factory_updateFeeCollector_reverts_noChange() public {
+        vm.prank(owner);
+        vm.expectRevert(MarketFactory.NoChange.selector);
+        factory.updateFeeCollector(feeCollector);
+    }
+
+    function test_factory_updateFeeCollector_reverts_onlyOwner() public {
+        vm.prank(stranger);
+        vm.expectRevert();
+        factory.updateFeeCollector(makeAddr("newCollector"));
+    }
+
+    /// @dev Market reads fee collector from factory dynamically: updating factory reflects in market.
+    function test_market_feeCollector_followsFactory() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+        assertEq(Market(marketAddr).feeCollector(), feeCollector);
+
+        address newCollector = makeAddr("newCollector");
+        vm.prank(owner);
+        factory.updateFeeCollector(newCollector);
+
+        assertEq(Market(marketAddr).feeCollector(), newCollector);
+    }
+
+    /// @dev Swap fee payout goes to the current factory fee collector, not a stale cached value.
+    function test_swap_feeCollector_updatedMidStream() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 1000); // 10 BIPs
+
+        _placeMakerOrder(address(avax), marketAddr, maker, 10e18);
+
+        // First swap: fee goes to original feeCollector.
+        vm.startPrank(taker);
+        usdc.approve(address(qBook), type(uint256).max);
+        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        vm.stopPrank();
+
+        uint256 feeAfterFirst = avax.balanceOf(feeCollector);
+        assertGt(feeAfterFirst, 0);
+
+        // Update fee collector to a new address.
+        address newCollector = makeAddr("newCollector");
+        vm.prank(owner);
+        factory.updateFeeCollector(newCollector);
+
+        // Place and swap again.
+        avax.mint(maker, 10e18);
+        _placeMakerOrder(address(avax), marketAddr, maker, 10e18);
+
+        vm.startPrank(taker);
+        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        vm.stopPrank();
+
+        // New fee collector received the fee for the second swap; original unchanged.
+        assertGt(avax.balanceOf(newCollector), 0);
+        assertEq(avax.balanceOf(feeCollector), feeAfterFirst);
+    }
+
+    // -------------------------------------------------------------------------
+    // MarketFactory — per-market admin forwarders
+    // -------------------------------------------------------------------------
+
+    function test_factory_setMarketSwapFee() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+
+        vm.prank(owner);
+        factory.setMarketSwapFee(marketAddr, 500);
+        assertEq(Market(marketAddr).swapFee(), 500);
+    }
+
+    function test_factory_setMarketSwapFee_reverts_notDeployedMarket() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        factory.setMarketSwapFee(address(0xdead), 500);
+    }
+
+    function test_factory_setMarketSwapFee_reverts_onlyOwner() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+        vm.prank(stranger);
+        vm.expectRevert();
+        factory.setMarketSwapFee(marketAddr, 500);
+    }
+
+    function test_factory_setMarketMinOrderValue() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+
+        vm.prank(owner);
+        factory.setMarketMinOrderValue(marketAddr, 100e18);
+        assertEq(Market(marketAddr).minOrderValue(), 100e18);
+    }
+
+    function test_factory_setMarketMinOrderValue_reverts_notDeployedMarket() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        factory.setMarketMinOrderValue(address(0xdead), 100e18);
+    }
+
+    function test_factory_setMarketOrdersEnabled() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+
+        vm.prank(owner);
+        factory.setMarketOrdersEnabled(marketAddr, false);
+        assertFalse(Market(marketAddr).ordersEnabled());
+    }
+
+    function test_factory_setMarketOrdersEnabled_reverts_notDeployedMarket() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        factory.setMarketOrdersEnabled(address(0xdead), false);
+    }
+
+    function test_factory_setMarketSwapEnabled() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+
+        vm.prank(owner);
+        factory.setMarketSwapEnabled(marketAddr, false);
+        assertFalse(Market(marketAddr).swapEnabled());
+    }
+
+    function test_factory_setMarketSwapEnabled_reverts_notDeployedMarket() public {
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(MarketFactory.NotADeployedMarket.selector, address(0xdead)));
+        factory.setMarketSwapEnabled(address(0xdead), false);
+    }
+
+    function test_factory_adminForwarders_revertForNonOwner() public {
+        address marketAddr = _deployMarket(address(avax), address(usdc), 0);
+
+        vm.startPrank(stranger);
+        vm.expectRevert();
+        factory.setMarketSwapFee(marketAddr, 500);
+        vm.stopPrank();
     }
 
     // -------------------------------------------------------------------------
