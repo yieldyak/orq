@@ -14,13 +14,6 @@ interface IChainlinkFeed {
     function decimals() external view returns (uint8);
 }
 
-/// @dev Minimal Chainlink Flags registry interface used for feed authenticity checks.
-interface IChainlinkFlags {
-    function getFlag(
-        address subject
-    ) external view returns (bool);
-}
-
 /// @title ChainlinkPriceProvider
 /// @notice Shared oracle that derives pair prices from per-token Chainlink USD feeds.
 /// @dev    All Markets call getPrice(tokenIn, tokenOut) to obtain a 18-decimal pair price.
@@ -44,20 +37,14 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
 
     /// @notice Per-token USD feed configuration.
     mapping(address token => FeedConfig config) public feeds;
-    /// @notice Chainlink Flags registry used to verify registered feed authenticity.
-    IChainlinkFlags public immutable FLAGS_REGISTRY;
 
     // -------------------------------------------------------------------------
     // Constructor
     // -------------------------------------------------------------------------
 
     constructor(
-        address owner,
-        address flagsRegistry_
-    ) Ownable(owner) {
-        if (flagsRegistry_ == address(0)) revert ZeroAddress();
-        FLAGS_REGISTRY = IChainlinkFlags(flagsRegistry_);
-    }
+        address owner
+    ) Ownable(owner) { }
 
     // -------------------------------------------------------------------------
     // External — read
@@ -96,7 +83,6 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     // -------------------------------------------------------------------------
 
     /// @notice Register or update a Chainlink USD feed for a token.
-    /// @dev Reverts unless `feed` is flagged as an official Chainlink feed proxy.
     /// @param token              ERC-20 token address.
     /// @param feed               Chainlink AggregatorV3 feed address (token/USD).
     /// @param stalenessThreshold Maximum acceptable feed age in seconds.
@@ -107,7 +93,6 @@ contract ChainlinkPriceProvider is IPriceProvider, Ownable2Step {
     ) external override onlyOwner {
         if (token == address(0) || feed == address(0)) revert ZeroAddress();
         if (stalenessThreshold == 0) revert ZeroStalenessThreshold();
-        if (!FLAGS_REGISTRY.getFlag(feed)) revert UnofficialFeed(feed);
         feeds[token] = FeedConfig({ feed: IChainlinkFeed(feed), stalenessThreshold: stalenessThreshold });
         emit FeedRegistered(token, feed, stalenessThreshold);
     }

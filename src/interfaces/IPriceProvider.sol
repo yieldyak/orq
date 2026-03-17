@@ -23,8 +23,6 @@ interface IPriceProvider {
     error StalePrice(address token, uint256 updatedAt, uint256 threshold);
     /// @notice Raised when a feed answer is non-positive.
     error InvalidPrice(address token, int256 answer);
-    /// @notice Raised when a feed address is not flagged as an official Chainlink feed proxy.
-    error UnofficialFeed(address feed);
     /// @notice Raised when a zero address is supplied where non-zero is required.
     error ZeroAddress();
     /// @notice Raised when a zero staleness threshold is supplied.
