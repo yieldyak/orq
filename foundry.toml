@@ -23,4 +23,7 @@ single_line_statement_blocks = "preserve"
 # or bounded by the uint128 type of the source value. Suppressed project-wide.
 exclude_lints = ["unsafe-typecast"]
 
+[rpc_endpoints]
+avalanche = "https://api.avax.network/ext/bc/C/rpc"
+
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options

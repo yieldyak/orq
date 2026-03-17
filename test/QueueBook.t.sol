@@ -12,7 +12,6 @@ import { IMarketFactory } from "../src/interfaces/IMarketFactory.sol";
 import { IPriceProvider } from "../src/interfaces/IPriceProvider.sol";
 import { MockERC20 } from "./mocks/MockERC20.sol";
 import { MockChainlinkFeed } from "./mocks/MockChainlinkFeed.sol";
-import { MockChainlinkFlags } from "./mocks/MockChainlinkFlags.sol";
 
 /// @title QBookRouterTest
 /// @notice Integration tests for QBookRouter router and MarketFactory.
@@ -34,7 +33,6 @@ contract QBookRouterTest is Test {
     MockChainlinkFeed internal avaxUsdFeed;
     MockChainlinkFeed internal usdcUsdFeed;
     MockChainlinkFeed internal btcUsdFeed;
-    MockChainlinkFlags internal flagsRegistry;
 
     ChainlinkPriceProvider internal priceProvider;
     MarketFactory internal factory;
@@ -54,12 +52,7 @@ contract QBookRouterTest is Test {
         usdcUsdFeed = new MockChainlinkFeed(8, 1e8); // $1
         btcUsdFeed = new MockChainlinkFeed(8, 100_000e8); // $100,000
 
-        flagsRegistry = new MockChainlinkFlags();
-        flagsRegistry.setFlag(address(avaxUsdFeed), true);
-        flagsRegistry.setFlag(address(usdcUsdFeed), true);
-        flagsRegistry.setFlag(address(btcUsdFeed), true);
-
-        priceProvider = new ChainlinkPriceProvider(owner, address(flagsRegistry));
+        priceProvider = new ChainlinkPriceProvider(owner);
 
         vm.startPrank(owner);
         priceProvider.registerFeed(address(avax), address(avaxUsdFeed), 3600);
@@ -150,18 +143,6 @@ contract QBookRouterTest is Test {
         vm.prank(stranger);
         vm.expectRevert();
         priceProvider.registerFeed(address(avax), address(avaxUsdFeed), 3600);
-    }
-
-    function test_priceProvider_constructor_reverts_zeroFlagsRegistry() public {
-        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.ZeroAddress.selector));
-        new ChainlinkPriceProvider(owner, address(0));
-    }
-
-    function test_priceProvider_registerFeed_reverts_unofficialFeed() public {
-        MockChainlinkFeed unofficialFeed = new MockChainlinkFeed(8, 2e8);
-        vm.prank(owner);
-        vm.expectRevert(abi.encodeWithSelector(IPriceProvider.UnofficialFeed.selector, address(unofficialFeed)));
-        priceProvider.registerFeed(address(avax), address(unofficialFeed), 3600);
     }
 
     function test_priceProvider_removeFeed() public {
@@ -543,7 +524,6 @@ contract QBookRouterTest is Test {
 
     function test_priceProvider_16decimal_feed() public {
         MockChainlinkFeed feed16 = new MockChainlinkFeed(16, 50e16); // $50, 16 decimals
-        flagsRegistry.setFlag(address(feed16), true);
         vm.prank(owner);
         priceProvider.registerFeed(address(avax), address(feed16), 3600);
 
