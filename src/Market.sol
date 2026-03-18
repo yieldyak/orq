@@ -323,7 +323,7 @@ contract Market is IMarket, ReentrancyGuard {
         uint256 fee = _calculateFee(gross);
         amountOut = gross - fee;
 
-        uint256 remaining = amountOut;
+        uint256 remaining = gross;
         uint48 currentId = head;
 
         while (remaining > 0 && currentId < orders.length) {

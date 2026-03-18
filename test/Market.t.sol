@@ -489,6 +489,75 @@ contract MarketTest is Test {
     }
 
     // -------------------------------------------------------------------------
+    // swap — fee deducted from maker principal
+    // -------------------------------------------------------------------------
+
+    /// @dev The matching loop walks `remaining = amountOut` (gross minus fee) instead of `gross`.
+    /// The contract transfers `gross` total tokenOut (amountOut to taker + fee to collector),
+    /// but only credits `amountOut` worth of fills to orders.
+    /// After one fee-paying swap the contract's tokenOut balance therefore falls below the
+    /// remaining unfilled maker deposits, proving the market is insolvent.
+    function test_swapFee_insolvencyInvariant() public {
+        // Set a 10% swap fee (100_000 / 1_000_000).
+        vm.prank(address(mockFactory));
+        market.updateSwapFee(100_000);
+
+        // maker1 deposits 10 AVAX.
+        _placeOrder(maker1, 10e18);
+
+        // 500 USDC at $50/AVAX → gross = 10 AVAX, fee = 1 AVAX, amountOut = 9 AVAX.
+        // The buggy loop only walks 9 AVAX through orders, leaving order1 with 1 AVAX unfilled.
+        // The contract still sends 9 + 1 = 10 AVAX out, draining its entire balance.
+        _swap(taker, 500e6, taker);
+
+        (uint128 deposit, uint128 filled,,,,) = market.orders(1);
+        uint256 unfilled = uint256(deposit) - uint256(filled);
+        uint256 contractBalance = avax.balanceOf(address(market));
+
+        // On buggy code: contractBalance == 0, unfilled == 1e18 → assertion fails.
+        assertGe(contractBalance, unfilled, "market insolvent: tokenOut balance < unfilled maker deposits");
+    }
+
+    /// @dev Two fee-paying swaps accumulate a tokenOut deficit. maker2's unfilled deposit can no
+    /// longer be returned, so cancelOrder reverts. The test asserts the correct outcome
+    /// (successful cancel + partial refund) and therefore fails when the bug is present.
+    ///
+    /// Setup: maker1 deposits 11 AVAX, maker2 deposits 10 AVAX. Each swap: 500 USDC → gross=10 AVAX.
+    ///
+    /// Fixed  — remaining=gross=10:
+    ///   Swap 1: fills 10/11 of order1. Balance: 21-10=11 AVAX.
+    ///   Swap 2: fills last 1 of order1 + 9 of order2 (unfilled=1). Balance: 11-10=1 AVAX.
+    ///   maker2 cancel: recovers 1 AVAX. Contract has exactly 1 AVAX → solvent. ✓
+    ///
+    /// Buggy  — remaining=amountOut=9:
+    ///   Swap 1: fills 9/11 of order1. Balance: 21-10=11 AVAX.
+    ///   Swap 2: fills last 2 of order1 + 7 of order2 (unfilled=3). Balance: 11-10=1 AVAX.
+    ///   maker2 cancel: needs 3 AVAX, contract holds 1 → ERC20InsufficientBalance revert. ✗
+    function test_swapFee_compoundInsolvency_blocksCancelOrder() public {
+        // Set a 10% swap fee.
+        vm.prank(address(mockFactory));
+        market.updateSwapFee(100_000);
+
+        // maker1 deposits 11 AVAX, maker2 deposits 10 AVAX; contract holds 21 AVAX total.
+        _placeOrder(maker1, 11e18);
+        _placeOrder(maker2, 10e18);
+
+        // Swap 1: 500 USDC → gross=10 AVAX, fee=1 AVAX, amountOut=9 AVAX. Balance: 11 AVAX.
+        _swap(taker, 500e6, taker);
+
+        // Swap 2: 500 USDC → gross=10 AVAX, fee=1 AVAX, amountOut=9 AVAX. Balance: 1 AVAX.
+        _swap(taker, 500e6, taker);
+
+        // maker2 has 1 AVAX unfilled (fixed) and should be able to cancel and receive it back.
+        // On buggy code the contract only holds 1 AVAX but owes maker2 3 AVAX, so the
+        // safeTransfer reverts and this assertion is never reached.
+        uint256 balBefore = avax.balanceOf(maker2);
+        vm.prank(maker2);
+        market.cancelOrder(2);
+        assertEq(avax.balanceOf(maker2) - balBefore, 1e18, "maker2 should recover 1 AVAX unfilled deposit");
+    }
+
+    // -------------------------------------------------------------------------
     // swap — price changes between orders
     // -------------------------------------------------------------------------
 
