@@ -9,7 +9,7 @@ import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.s
 import { Market } from "../src/Market.sol";
 import { IMarket } from "../src/interfaces/IMarket.sol";
 import { IPriceProvider } from "../src/interfaces/IPriceProvider.sol";
-import { MockERC20 } from "./mocks/MockERC20.sol";
+import { MockERC20, FeeOnTransferERC20 } from "./mocks/MockERC20.sol";
 
 /// @dev Minimal IPriceProvider mock that returns configurable pair and USD prices.
 contract MockPriceProvider is IPriceProvider {
@@ -273,6 +273,34 @@ contract MarketTest is Test {
         vm.prank(maker1);
         vm.expectRevert(IMarket.OrdersDisabled.selector);
         market.placeOrder(10e18);
+    }
+
+    function test_placeOrder_reverts_feeOnTransferToken() public {
+        FeeOnTransferERC20 fotToken = new FeeOnTransferERC20("FOT", "FOT", 18, 1e15);
+
+        MockPriceProvider fotOracle = new MockPriceProvider(1e18);
+        fotOracle.setUsdPrice(50e18);
+
+        Market fotMarket = new Market(
+            Market.MarketSettings({
+                tokenOut: address(fotToken),
+                tokenIn: address(usdc),
+                priceProvider: address(fotOracle),
+                factory: address(mockFactory),
+                swapFee: 0,
+                minOrderValue: 0,
+                ordersEnabled: true,
+                swapEnabled: true
+            })
+        );
+
+        fotToken.mint(maker1, 10e18);
+        vm.prank(maker1);
+        fotToken.approve(address(fotMarket), 10e18);
+
+        vm.prank(maker1);
+        vm.expectRevert(IMarket.UnsupportedToken.selector);
+        fotMarket.placeOrder(10e18);
     }
 
     function test_placeOrder_reverts_belowMinValue() public {

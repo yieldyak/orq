@@ -27,3 +27,27 @@ contract MockERC20 is ERC20 {
         _mint(to, amount);
     }
 }
+
+/// @dev ERC20 that silently burns a fixed fee on every transfer, simulating fee-on-transfer tokens.
+contract FeeOnTransferERC20 is MockERC20 {
+    uint256 public immutable FEE;
+
+    constructor(
+        string memory name,
+        string memory symbol,
+        uint8 decimals_,
+        uint256 fee_
+    ) MockERC20(name, symbol, decimals_) {
+        FEE = fee_;
+    }
+
+    function _update(
+        address from,
+        address to,
+        uint256 value
+    ) internal override {
+        uint256 burned = from == address(0) ? 0 : FEE;
+        super._update(from, to, value - burned);
+        if (burned > 0) super._update(from, address(0), burned);
+    }
+}

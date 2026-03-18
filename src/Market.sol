@@ -235,7 +235,10 @@ contract Market is IMarket, ReentrancyGuard {
             if (value < minOrderValue) revert OrderBelowMinValue(value, minOrderValue);
         }
 
+        uint256 balanceBefore = IERC20(TOKEN_OUT).balanceOf(address(this));
         IERC20(TOKEN_OUT).safeTransferFrom(msg.sender, address(this), amount);
+        uint128 received = uint128(IERC20(TOKEN_OUT).balanceOf(address(this)) - balanceBefore);
+        if (received != amount) revert UnsupportedToken();
 
         // Enforce uint48 order ID ceiling.
         orderId = orders.length;
@@ -245,7 +248,9 @@ contract Market is IMarket, ReentrancyGuard {
         uint48 id = uint48(orderId & uint256(MAX_ORDER_ID));
         uint48 prevTail = tail;
 
-        orders.push(Order({ deposit: amount, filled: 0, received: 0, prev: prevTail, next: id + 1, owner: msg.sender }));
+        orders.push(
+            Order({ deposit: received, filled: 0, received: 0, prev: prevTail, next: id + 1, owner: msg.sender })
+        );
 
         orders[prevTail].next = id;
         tail = id;

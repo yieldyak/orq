@@ -34,6 +34,7 @@ interface IMarket {
     error OrderBelowMinValue(uint256 value, uint256 minValue);
     error InsufficientLiquidity();
     error ZeroAmount();
+    error UnsupportedToken();
 
     // -------------------------------------------------------------------------
     // Read functions
