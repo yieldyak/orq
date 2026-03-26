@@ -62,7 +62,8 @@ contract AvalancheMarketFork is AvalancheForkBase {
     function test_fork_market_quote_withLiquidity_returnsNonZero() public {
         _placeOrder(10e18);
 
-        (uint256 amountOut, uint256 fee) = market.quote(100e6); // 100 USDC
+        // USDC for 5 WAVAX at live oracle — fits inside 10 WAVAX order at any AVAX price.
+        (uint256 amountOut, uint256 fee) = market.quote(_usdcForWavax(5e18));
         assertGt(amountOut, 0);
         assertEq(fee, 0); // market deployed with zero fee
     }
@@ -96,9 +97,10 @@ contract AvalancheMarketFork is AvalancheForkBase {
     function test_fork_market_swap_singleOrder_partialFill() public {
         _placeOrder(10e18); // 10 WAVAX order
 
+        uint256 usdcIn = _usdcForWavax(5e18); // partial fill vs 10 WAVAX at any price
         // Pre-quote to know expected output, then assert swap matches.
-        (uint256 quoted,) = market.quote(100e6); // 100 USDC
-        uint256 wavaxOut = _directSwap(100e6);
+        (uint256 quoted,) = market.quote(usdcIn);
+        uint256 wavaxOut = _directSwap(usdcIn);
 
         assertEq(wavaxOut, quoted);
         assertGt(wavaxOut, 0);
@@ -143,8 +145,8 @@ contract AvalancheMarketFork is AvalancheForkBase {
     function test_fork_market_cancelOrder_partiallyFilled_refundsBothTokens() public {
         _placeOrder(10e18);
 
-        // Partial fill via 100 USDC.
-        _directSwap(100e6);
+        // Partial fill: USDC for 5 WAVAX at live oracle (fits in 10 WAVAX order).
+        _directSwap(_usdcForWavax(5e18));
 
         uint256 makerWavaxBefore = IERC20(WAVAX_ADDR).balanceOf(maker);
         uint256 makerUsdcBefore = IERC20(USDC_ADDR).balanceOf(maker);

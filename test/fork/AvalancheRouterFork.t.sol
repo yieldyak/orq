@@ -51,16 +51,17 @@ contract AvalancheRouterFork is AvalancheForkBase {
     function test_fork_router_swap_endToEnd() public {
         _placeOrder(10e18);
 
-        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
+        uint256 usdcIn = _usdcForWavax(5e18);
+        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, usdcIn);
 
         uint256 takerWavaxBefore = IERC20(WAVAX_ADDR).balanceOf(taker);
         uint256 takerUsdcBefore = IERC20(USDC_ADDR).balanceOf(taker);
 
-        uint256 wavaxOut = _routerSwap(100e6, quotedOut); // minAmountOut = exactly quoted
+        uint256 wavaxOut = _routerSwap(usdcIn, quotedOut); // minAmountOut = exactly quoted
 
         assertEq(wavaxOut, quotedOut);
         assertEq(IERC20(WAVAX_ADDR).balanceOf(taker) - takerWavaxBefore, quotedOut);
-        assertEq(takerUsdcBefore - IERC20(USDC_ADDR).balanceOf(taker), 100e6);
+        assertEq(takerUsdcBefore - IERC20(USDC_ADDR).balanceOf(taker), usdcIn);
     }
 
     // -------------------------------------------------------------------------
@@ -70,12 +71,13 @@ contract AvalancheRouterFork is AvalancheForkBase {
     function test_fork_router_swap_minAmountOut_reverts() public {
         _placeOrder(10e18);
 
-        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
+        uint256 usdcIn = _usdcForWavax(5e18);
+        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, usdcIn);
 
         vm.startPrank(taker);
-        IERC20(USDC_ADDR).approve(address(orqRouter), 100e6);
+        IERC20(USDC_ADDR).approve(address(orqRouter), usdcIn);
         vm.expectRevert(abi.encodeWithSelector(IOrqRouter.InsufficientOutput.selector, quotedOut, quotedOut + 1));
-        orqRouter.swap(USDC_ADDR, WAVAX_ADDR, 100e6, quotedOut + 1, taker);
+        orqRouter.swap(USDC_ADDR, WAVAX_ADDR, usdcIn, quotedOut + 1, taker);
         vm.stopPrank();
     }
 
@@ -91,7 +93,7 @@ contract AvalancheRouterFork is AvalancheForkBase {
         _placeOrder(10e18);
 
         uint256 feeCollectorWavaxBefore = IERC20(WAVAX_ADDR).balanceOf(feeCollector);
-        _routerSwap(100e6, 0);
+        _routerSwap(_usdcForWavax(5e18), 0);
 
         assertGt(IERC20(WAVAX_ADDR).balanceOf(feeCollector) - feeCollectorWavaxBefore, 0);
     }
