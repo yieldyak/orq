@@ -3,11 +3,11 @@ pragma solidity 0.8.33;
 
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import { IQBookRouter } from "../../src/interfaces/IQBookRouter.sol";
+import { IOrqRouter } from "../../src/interfaces/IOrqRouter.sol";
 import { AvalancheForkBase } from "./AvalancheForkBase.t.sol";
 
 /// @title AvalancheRouterFork
-/// @notice Fork tests for QBookRouter user flows: market discovery, quote/swap parity,
+/// @notice Fork tests for OrqRouter user flows: market discovery, quote/swap parity,
 ///         end-to-end settlement, fee payout, and slippage guard — against live Avalanche state.
 contract AvalancheRouterFork is AvalancheForkBase {
     // -------------------------------------------------------------------------
@@ -15,9 +15,9 @@ contract AvalancheRouterFork is AvalancheForkBase {
     // -------------------------------------------------------------------------
 
     function test_fork_router_marketsLength_and_getAllMarkets() public view {
-        assertEq(qBook.marketsLength(), 1);
+        assertEq(orqRouter.marketsLength(), 1);
 
-        IQBookRouter.MarketInfo[] memory all = qBook.getAllMarkets();
+        IOrqRouter.MarketInfo[] memory all = orqRouter.getAllMarkets();
         assertEq(all.length, 1);
         assertEq(all[0].market, marketAddr);
         assertEq(all[0].tokenOut, WAVAX_ADDR);
@@ -25,9 +25,9 @@ contract AvalancheRouterFork is AvalancheForkBase {
     }
 
     function test_fork_router_getMarket_resolvesDeployedMarket() public view {
-        assertEq(qBook.getMarket(USDC_ADDR, WAVAX_ADDR), marketAddr);
+        assertEq(orqRouter.getMarket(USDC_ADDR, WAVAX_ADDR), marketAddr);
         // Reverse direction has no market.
-        assertEq(qBook.getMarket(WAVAX_ADDR, USDC_ADDR), address(0));
+        assertEq(orqRouter.getMarket(WAVAX_ADDR, USDC_ADDR), address(0));
     }
 
     // -------------------------------------------------------------------------
@@ -37,7 +37,7 @@ contract AvalancheRouterFork is AvalancheForkBase {
     function test_fork_router_quote_matchesMarketQuote() public {
         _placeOrder(10e18);
 
-        (uint256 routerOut, uint256 routerFee) = qBook.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
+        (uint256 routerOut, uint256 routerFee) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
         (uint256 marketOut, uint256 marketFee) = market.quote(100e6);
 
         assertEq(routerOut, marketOut);
@@ -51,7 +51,7 @@ contract AvalancheRouterFork is AvalancheForkBase {
     function test_fork_router_swap_endToEnd() public {
         _placeOrder(10e18);
 
-        (uint256 quotedOut,) = qBook.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
+        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
 
         uint256 takerWavaxBefore = IERC20(WAVAX_ADDR).balanceOf(taker);
         uint256 takerUsdcBefore = IERC20(USDC_ADDR).balanceOf(taker);
@@ -70,12 +70,12 @@ contract AvalancheRouterFork is AvalancheForkBase {
     function test_fork_router_swap_minAmountOut_reverts() public {
         _placeOrder(10e18);
 
-        (uint256 quotedOut,) = qBook.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
+        (uint256 quotedOut,) = orqRouter.quote(USDC_ADDR, WAVAX_ADDR, 100e6);
 
         vm.startPrank(taker);
-        IERC20(USDC_ADDR).approve(address(qBook), 100e6);
-        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.InsufficientOutput.selector, quotedOut, quotedOut + 1));
-        qBook.swap(USDC_ADDR, WAVAX_ADDR, 100e6, quotedOut + 1, taker);
+        IERC20(USDC_ADDR).approve(address(orqRouter), 100e6);
+        vm.expectRevert(abi.encodeWithSelector(IOrqRouter.InsufficientOutput.selector, quotedOut, quotedOut + 1));
+        orqRouter.swap(USDC_ADDR, WAVAX_ADDR, 100e6, quotedOut + 1, taker);
         vm.stopPrank();
     }
 

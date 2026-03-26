@@ -7,7 +7,7 @@ import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.s
 
 import { Market } from "../../src/Market.sol";
 import { MarketFactory } from "../../src/MarketFactory.sol";
-import { QBookRouter } from "../../src/QBookRouter.sol";
+import { OrqRouter } from "../../src/OrqRouter.sol";
 import { ChainlinkPriceProvider } from "../../src/ChainlinkPriceProvider.sol";
 
 /// @title AvalancheForkBase
@@ -42,7 +42,7 @@ abstract contract AvalancheForkBase is Test {
 
     ChainlinkPriceProvider internal priceProvider;
     MarketFactory internal factory;
-    QBookRouter internal qBook;
+    OrqRouter internal orqRouter;
     address internal marketAddr;
     Market internal market;
 
@@ -61,7 +61,7 @@ abstract contract AvalancheForkBase is Test {
         vm.stopPrank();
 
         factory = new MarketFactory(owner, address(priceProvider), feeCollector);
-        qBook = new QBookRouter(owner, address(factory));
+        orqRouter = new OrqRouter(owner, address(factory));
 
         // tokenIn = USDC (takers pay / makers claim), tokenOut = WAVAX (makers deposit / takers receive)
         vm.prank(owner);
@@ -98,14 +98,14 @@ abstract contract AvalancheForkBase is Test {
         vm.stopPrank();
     }
 
-    /// @dev Execute a swap via QBookRouter. Router pulls USDC from taker via transferFrom.
+    /// @dev Execute a swap via OrqRouter. Router pulls USDC from taker via transferFrom.
     function _routerSwap(
         uint256 usdcIn,
         uint256 minWavaxOut
     ) internal returns (uint256 wavaxOut) {
         vm.startPrank(taker);
-        IERC20(USDC_ADDR).approve(address(qBook), usdcIn);
-        wavaxOut = qBook.swap(USDC_ADDR, WAVAX_ADDR, usdcIn, minWavaxOut, taker);
+        IERC20(USDC_ADDR).approve(address(orqRouter), usdcIn);
+        wavaxOut = orqRouter.swap(USDC_ADDR, WAVAX_ADDR, usdcIn, minWavaxOut, taker);
         vm.stopPrank();
     }
 

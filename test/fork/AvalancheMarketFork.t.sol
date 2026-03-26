@@ -18,7 +18,7 @@ contract AvalancheMarketFork is AvalancheForkBase {
 
     function test_fork_market_discovery_factoryAndRouterResolveMarket() public view {
         assertEq(factory.getMarket(USDC_ADDR, WAVAX_ADDR), marketAddr);
-        assertEq(qBook.getMarket(USDC_ADDR, WAVAX_ADDR), marketAddr);
+        assertEq(orqRouter.getMarket(USDC_ADDR, WAVAX_ADDR), marketAddr);
         assertTrue(factory.isDeployedMarket(marketAddr));
         assertEq(factory.deployedMarketsLength(), 1);
     }

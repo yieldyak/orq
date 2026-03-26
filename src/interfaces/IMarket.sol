@@ -2,7 +2,7 @@
 pragma solidity 0.8.33;
 
 /// @title IMarket
-/// @notice External interface for a qBook market (order queue + swap).
+/// @notice External interface for an orq market (order queue + swap).
 interface IMarket {
     // -------------------------------------------------------------------------
     // Events

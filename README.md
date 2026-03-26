@@ -1,4 +1,4 @@
-# qBook
+# orq
 
 A FIFO order-queue protocol for oracle-priced token swaps on EVM chains. Makers deposit liquidity into a queue; takers consume it at a Chainlink-derived spot price, with fees deducted from the output.
 
@@ -8,13 +8,13 @@ A FIFO order-queue protocol for oracle-priced token swaps on EVM chains. Makers 
 ChainlinkPriceProvider  — shared oracle, aggregates Chainlink USD feeds into pair prices
 MarketFactory           — admin-only factory; deploys and registers Market contracts
 Market                  — per-pair order queue + swap execution engine
-QBookRouter             — user-facing entrypoint; resolves markets and handles token transfers
+OrqRouter               — user-facing entrypoint; resolves markets and handles token transfers
 ```
 
 ```mermaid
 flowchart LR
     Maker -->|"placeOrder (tokenOut)"| Market
-    Taker -->|"swap (tokenIn)"| Router["QBookRouter"]
+    Taker -->|"swap (tokenIn)"| Router["OrqRouter"]
     Router -->|"transfer + swap()"| Market
     Market -->|"getPrice()"| Oracle["ChainlinkPriceProvider"]
     Factory["MarketFactory"] -->|"deploy"| Market
@@ -67,7 +67,7 @@ Tokens with a native exchange rate (e.g. sAVAX, savUSD, aiUSD) or directional fa
 | ------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------- |
 | `Market`                 | `src/Market.sol`                    | Core order queue. Stores orders in a doubly linked list. Executes swaps by walking head→tail. |
 | `MarketFactory`          | `src/MarketFactory.sol`             | Deploys `Market` instances with validated params. Enforces one market per token pair.         |
-| `QBookRouter`            | `src/QBookRouter.sol`               | User entrypoint. Resolves markets via factory, pulls `tokenIn`, and calls `swap()`.           |
+| `OrqRouter`              | `src/OrqRouter.sol`                 | User entrypoint. Resolves markets via factory, pulls `tokenIn`, and calls `swap()`.           |
 | `ChainlinkPriceProvider` | `src/ChainlinkPriceProvider.sol`    | Shared oracle. Derives cross-rates from per-token Chainlink USD feeds.                        |
 | `IMarket`                | `src/interfaces/IMarket.sol`        | Interface for `Market` (events, errors, external functions).                                  |
 | `IPriceProvider`         | `src/interfaces/IPriceProvider.sol` | Interface for oracle providers.                                                               |

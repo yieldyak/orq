@@ -7,12 +7,12 @@ import { Ownable2Step, Ownable } from "@openzeppelin/contracts/access/Ownable2St
 
 import { IMarket } from "./interfaces/IMarket.sol";
 import { IMarketFactory } from "./interfaces/IMarketFactory.sol";
-import { IQBookRouter } from "./interfaces/IQBookRouter.sol";
+import { IOrqRouter } from "./interfaces/IOrqRouter.sol";
 
-/// @title QBookRouter
-/// @notice Router for qBook markets. Market discovery is sourced from the immutable MarketFactory.
-///         Takers interact with qBook rather than individual Market contracts.
-contract QBookRouter is IQBookRouter, Ownable2Step {
+/// @title OrqRouter
+/// @notice Router for orq markets. Market discovery is sourced from the immutable MarketFactory.
+///         Takers interact with orq rather than individual Market contracts.
+contract OrqRouter is IOrqRouter, Ownable2Step {
     using SafeERC20 for IERC20;
 
     // -------------------------------------------------------------------------

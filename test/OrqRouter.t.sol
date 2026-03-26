@@ -3,19 +3,19 @@ pragma solidity 0.8.33;
 
 import { Test } from "forge-std/Test.sol";
 
-import { QBookRouter } from "../src/QBookRouter.sol";
+import { OrqRouter } from "../src/OrqRouter.sol";
 import { MarketFactory } from "../src/MarketFactory.sol";
 import { Market } from "../src/Market.sol";
 import { ChainlinkPriceProvider } from "../src/ChainlinkPriceProvider.sol";
-import { IQBookRouter } from "../src/interfaces/IQBookRouter.sol";
+import { IOrqRouter } from "../src/interfaces/IOrqRouter.sol";
 import { IMarketFactory } from "../src/interfaces/IMarketFactory.sol";
 import { IPriceProvider } from "../src/interfaces/IPriceProvider.sol";
 import { MockERC20 } from "./mocks/MockERC20.sol";
 import { MockChainlinkFeed } from "./mocks/MockChainlinkFeed.sol";
 
-/// @title QBookRouterTest
-/// @notice Integration tests for QBookRouter router and MarketFactory.
-contract QBookRouterTest is Test {
+/// @title OrqRouterTest
+/// @notice Integration tests for OrqRouter router and MarketFactory.
+contract OrqRouterTest is Test {
     // -------------------------------------------------------------------------
     // Actors / contracts
     // -------------------------------------------------------------------------
@@ -36,7 +36,7 @@ contract QBookRouterTest is Test {
 
     ChainlinkPriceProvider internal priceProvider;
     MarketFactory internal factory;
-    QBookRouter internal qBook;
+    OrqRouter internal orqRouter;
 
     // -------------------------------------------------------------------------
     // setUp
@@ -61,7 +61,7 @@ contract QBookRouterTest is Test {
         vm.stopPrank();
 
         factory = new MarketFactory(owner, address(priceProvider), feeCollector);
-        qBook = new QBookRouter(owner, address(factory));
+        orqRouter = new OrqRouter(owner, address(factory));
 
         // Fund actors.
         avax.mint(maker, 1000e18);
@@ -288,8 +288,8 @@ contract QBookRouterTest is Test {
 
         // First swap: fee goes to original feeCollector.
         vm.startPrank(taker);
-        usdc.approve(address(qBook), type(uint256).max);
-        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        usdc.approve(address(orqRouter), type(uint256).max);
+        orqRouter.swap(address(usdc), address(avax), 100e6, 0, taker);
         vm.stopPrank();
 
         uint256 feeAfterFirst = avax.balanceOf(feeCollector);
@@ -305,7 +305,7 @@ contract QBookRouterTest is Test {
         _placeMakerOrder(address(avax), marketAddr, maker, 10e18);
 
         vm.startPrank(taker);
-        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        orqRouter.swap(address(usdc), address(avax), 100e6, 0, taker);
         vm.stopPrank();
 
         // New fee collector received the fee for the second swap; original unchanged.
@@ -390,86 +390,86 @@ contract QBookRouterTest is Test {
     }
 
     // -------------------------------------------------------------------------
-    // QBookRouter — factory wiring
+    // OrqRouter — factory wiring
     // -------------------------------------------------------------------------
 
-    function test_qBookRouter_factory_isImmutable() public view {
-        assertEq(address(qBook.FACTORY()), address(factory));
+    function test_orqRouter_factory_isImmutable() public view {
+        assertEq(address(orqRouter.FACTORY()), address(factory));
     }
 
-    function test_qBookRouter_constructor_reverts_zeroFactory() public {
-        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.InvalidAddress.selector));
-        new QBookRouter(owner, address(0));
+    function test_orqRouter_constructor_reverts_zeroFactory() public {
+        vm.expectRevert(abi.encodeWithSelector(IOrqRouter.InvalidAddress.selector));
+        new OrqRouter(owner, address(0));
     }
 
     // -------------------------------------------------------------------------
-    // QBookRouter — registry backed by factory
+    // OrqRouter — registry backed by factory
     // -------------------------------------------------------------------------
 
-    function test_queueBook_marketsLength_reflectsFactory() public {
-        assertEq(qBook.marketsLength(), 0);
+    function test_orqRouter_marketsLength_reflectsFactory() public {
+        assertEq(orqRouter.marketsLength(), 0);
         _deployMarket(address(avax), address(usdc), 0);
-        assertEq(qBook.marketsLength(), 1);
+        assertEq(orqRouter.marketsLength(), 1);
         _deployMarket(address(btc), address(usdc), 0);
-        assertEq(qBook.marketsLength(), 2);
+        assertEq(orqRouter.marketsLength(), 2);
     }
 
-    function test_queueBook_getMarket_returnsFactoryMarket() public {
+    function test_orqRouter_getMarket_returnsFactoryMarket() public {
         address marketAddr = _deployMarket(address(avax), address(usdc), 0);
-        assertEq(qBook.getMarket(address(usdc), address(avax)), marketAddr);
+        assertEq(orqRouter.getMarket(address(usdc), address(avax)), marketAddr);
     }
 
-    function test_queueBook_getMarket_returnsZeroForUnknownPair() public view {
-        assertEq(qBook.getMarket(address(usdc), address(avax)), address(0));
+    function test_orqRouter_getMarket_returnsZeroForUnknownPair() public view {
+        assertEq(orqRouter.getMarket(address(usdc), address(avax)), address(0));
     }
 
-    function test_queueBook_getAllMarkets() public {
+    function test_orqRouter_getAllMarkets() public {
         _deployMarket(address(avax), address(usdc), 0);
         _deployMarket(address(btc), address(usdc), 0);
 
-        IQBookRouter.MarketInfo[] memory all = qBook.getAllMarkets();
+        IOrqRouter.MarketInfo[] memory all = orqRouter.getAllMarkets();
         assertEq(all.length, 2);
         assertEq(all[0].tokenOut, address(avax));
         assertEq(all[1].tokenOut, address(btc));
     }
 
     // -------------------------------------------------------------------------
-    // QBookRouter — quote
+    // OrqRouter — quote
     // -------------------------------------------------------------------------
 
-    function test_queueBook_quote_avaxUsdc() public {
+    function test_orqRouter_quote_avaxUsdc() public {
         address marketAddr = _deployMarket(address(avax), address(usdc), 0);
         // Seed liquidity so quote has depth to return a non-zero result.
         _placeMakerOrder(address(avax), marketAddr, maker, 1e18);
 
         // 50 USDC @ $50/AVAX → 1 AVAX
-        (uint256 amountOut, uint256 fee) = qBook.quote(address(usdc), address(avax), 50e6);
+        (uint256 amountOut, uint256 fee) = orqRouter.quote(address(usdc), address(avax), 50e6);
         assertEq(fee, 0);
         assertEq(amountOut, 1e18);
     }
 
-    function test_queueBook_quote_reverts_marketNotFound() public {
-        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
-        qBook.quote(address(usdc), address(avax), 50e6);
+    function test_orqRouter_quote_reverts_marketNotFound() public {
+        vm.expectRevert(abi.encodeWithSelector(IOrqRouter.MarketNotFound.selector, address(usdc), address(avax)));
+        orqRouter.quote(address(usdc), address(avax), 50e6);
     }
 
     // -------------------------------------------------------------------------
-    // QBookRouter — swap (end-to-end)
+    // OrqRouter — swap (end-to-end)
     // -------------------------------------------------------------------------
 
-    function test_queueBook_swap_endToEnd() public {
+    function test_orqRouter_swap_endToEnd() public {
         address marketAddr = _deployMarket(address(avax), address(usdc), 0);
 
         // Maker places order.
         _placeMakerOrder(address(avax), marketAddr, maker, 2e18);
 
-        // Taker executes via QBookRouter.
+        // Taker executes via OrqRouter.
         uint256 takerUsdcBefore = usdc.balanceOf(taker);
         uint256 takerAvaxBefore = avax.balanceOf(taker);
 
         vm.startPrank(taker);
-        usdc.approve(address(qBook), 100e6);
-        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 1e18, taker);
+        usdc.approve(address(orqRouter), 100e6);
+        uint256 avaxOut = orqRouter.swap(address(usdc), address(avax), 100e6, 1e18, taker);
         vm.stopPrank();
 
         assertEq(avaxOut, 2e18);
@@ -477,43 +477,43 @@ contract QBookRouterTest is Test {
         assertEq(takerUsdcBefore - usdc.balanceOf(taker), 100e6);
     }
 
-    function test_queueBook_swap_reverts_insufficientOutput() public {
+    function test_orqRouter_swap_reverts_insufficientOutput() public {
         address marketAddr = _deployMarket(address(avax), address(usdc), 100); // 1 BIP fee
 
         _placeMakerOrder(address(avax), marketAddr, maker, 10e18);
 
         vm.startPrank(taker);
-        usdc.approve(address(qBook), 100e6);
+        usdc.approve(address(orqRouter), 100e6);
         // minAmountOut = 2e18, but with 1 BIP fee output is slightly less.
-        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.InsufficientOutput.selector, 2e18 - 2e18 / 10_000, 2e18));
-        qBook.swap(address(usdc), address(avax), 100e6, 2e18, taker);
+        vm.expectRevert(abi.encodeWithSelector(IOrqRouter.InsufficientOutput.selector, 2e18 - 2e18 / 10_000, 2e18));
+        orqRouter.swap(address(usdc), address(avax), 100e6, 2e18, taker);
         vm.stopPrank();
     }
 
-    function test_queueBook_swap_reverts_marketNotFound() public {
+    function test_orqRouter_swap_reverts_marketNotFound() public {
         vm.startPrank(taker);
-        usdc.approve(address(qBook), 100e6);
-        vm.expectRevert(abi.encodeWithSelector(IQBookRouter.MarketNotFound.selector, address(usdc), address(avax)));
-        qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        usdc.approve(address(orqRouter), 100e6);
+        vm.expectRevert(abi.encodeWithSelector(IOrqRouter.MarketNotFound.selector, address(usdc), address(avax)));
+        orqRouter.swap(address(usdc), address(avax), 100e6, 0, taker);
         vm.stopPrank();
     }
 
     /// @dev Two markets (AVAX/USDC and WBTC/USDC) coexist; each routes independently.
-    function test_queueBook_multipleMarkets_independentRouting() public {
+    function test_orqRouter_multipleMarkets_independentRouting() public {
         address avaxMarket = _deployMarket(address(avax), address(usdc), 0);
         address btcMarket = _deployMarket(address(btc), address(usdc), 0);
 
         _placeMakerOrder(address(avax), avaxMarket, maker, 2e18); // 2 AVAX
         _placeMakerOrder(address(btc), btcMarket, maker, 1e8); // 1 WBTC
 
-        // Swap USDC → AVAX via QBookRouter.
+        // Swap USDC → AVAX via OrqRouter.
         vm.startPrank(taker);
-        usdc.approve(address(qBook), type(uint256).max);
-        uint256 avaxOut = qBook.swap(address(usdc), address(avax), 100e6, 0, taker);
+        usdc.approve(address(orqRouter), type(uint256).max);
+        uint256 avaxOut = orqRouter.swap(address(usdc), address(avax), 100e6, 0, taker);
         assertEq(avaxOut, 2e18);
 
-        // Swap USDC → WBTC via QBookRouter.
-        uint256 btcOut = qBook.swap(address(usdc), address(btc), 100_000e6, 0, taker);
+        // Swap USDC → WBTC via OrqRouter.
+        uint256 btcOut = orqRouter.swap(address(usdc), address(btc), 100_000e6, 0, taker);
         assertEq(btcOut, 1e8);
         vm.stopPrank();
     }

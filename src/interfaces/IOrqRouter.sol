@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.33;
 
-/// @title IQBookRouter
-/// @notice External interface for qBook market discovery, quoting, and swaps.
-interface IQBookRouter {
+/// @title IOrqRouter
+/// @notice External interface for orq market discovery, quoting, and swaps.
+interface IOrqRouter {
     // -------------------------------------------------------------------------
     // Types
     // -------------------------------------------------------------------------
