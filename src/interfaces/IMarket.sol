@@ -53,6 +53,32 @@ interface IMarket {
         uint256 amountIn
     ) external view returns (uint256 amountOut, uint256 fee);
 
+    /// @notice Return total unfilled tokenOut liquidity across active queued orders.
+    /// @dev Only the head order can be partially filled; subsequent active orders are unfilled.
+    /// @return total Sum of unfilled tokenOut available in the order queue.
+    function availableLiquidity() external view returns (uint256 total);
+
+    /// @notice Returns the number of order IDs currently indexed for `owner`.
+    /// @dev Unfilled-cancelled order IDs are removed from this index.
+    /// @param owner Address to query.
+    /// @return count Historical order count for `owner`.
+    function userOrderCount(
+        address owner
+    ) external view returns (uint256 count);
+
+    /// @notice Returns a paginated slice of indexed order IDs for `owner`.
+    /// @dev IDs are returned in placement order (oldest to newest) after removals.
+    /// @param owner Address to query.
+    /// @param cursor Start index in the owner's order ID list.
+    /// @param size Maximum number of IDs to return.
+    /// @return ids Page of order IDs.
+    /// @return nextCursor Cursor for the next page (`cursor + ids.length`).
+    function userOrders(
+        address owner,
+        uint256 cursor,
+        uint256 size
+    ) external view returns (uint256[] memory ids, uint256 nextCursor);
+
     // -------------------------------------------------------------------------
     // Write functions
     // -------------------------------------------------------------------------

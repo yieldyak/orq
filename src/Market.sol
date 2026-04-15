@@ -116,6 +116,10 @@ contract Market is IMarket, ReentrancyGuard {
     /// @notice Whether swapping is enabled.
     bool public swapEnabled;
 
+    /// @notice Order IDs grouped by order owner.
+    /// @dev Unfilled-cancelled order IDs are removed from this list.
+    mapping(address owner => uint256[] ids) private userOrderIds;
+
     // -------------------------------------------------------------------------
     // Events
     // -------------------------------------------------------------------------
@@ -207,15 +211,51 @@ contract Market is IMarket, ReentrancyGuard {
     }
 
     /// @inheritdoc IMarket
+    function userOrderCount(
+        address owner
+    ) external view override returns (uint256) {
+        return userOrderIds[owner].length;
+    }
+
+    /// @inheritdoc IMarket
+    function userOrders(
+        address owner,
+        uint256 cursor,
+        uint256 size
+    ) external view override returns (uint256[] memory ids, uint256 nextCursor) {
+        uint256 count = userOrderIds[owner].length;
+        if (cursor >= count || size == 0) return (new uint256[](0), count);
+
+        uint256 remaining = count - cursor;
+        uint256 pageSize = size < remaining ? size : remaining;
+        ids = new uint256[](pageSize);
+
+        for (uint256 i = 0; i < pageSize; ++i) {
+            ids[i] = userOrderIds[owner][cursor + i];
+        }
+
+        nextCursor = cursor + pageSize;
+    }
+
+    /// @inheritdoc IMarket
     function quote(
         uint256 amountIn
     ) external view override returns (uint256 amountOut, uint256 fee) {
         if (amountIn == 0) return (0, 0);
         uint256 price = PRICE_PROVIDER.getPrice(TOKEN_IN, TOKEN_OUT);
         uint256 gross = _tokenInToTokenOut(amountIn, price);
-        if (gross > _availableLiquidity()) return (0, 0);
+        if (gross > availableLiquidity()) return (0, 0);
         fee = _calculateFee(gross);
         amountOut = gross - fee;
+    }
+
+    /// @notice Maximum tokenIn that can be swapped given current queued liquidity.
+    /// @return maxIn Maximum tokenIn amount (conservative — guaranteed not to revert).
+    function maxSwapAmountIn() external view returns (uint256 maxIn) {
+        uint256 liq = availableLiquidity();
+        if (liq == 0) return 0;
+        uint256 price = PRICE_PROVIDER.getPrice(TOKEN_IN, TOKEN_OUT);
+        return _tokenOutToTokenIn(liq, price);
     }
 
     // -------------------------------------------------------------------------
@@ -251,6 +291,7 @@ contract Market is IMarket, ReentrancyGuard {
         orders.push(
             Order({ deposit: received, filled: 0, received: 0, prev: prevTail, next: id + 1, owner: msg.sender })
         );
+        userOrderIds[msg.sender].push(orderId);
 
         orders[prevTail].next = id;
         tail = id;
@@ -281,6 +322,7 @@ contract Market is IMarket, ReentrancyGuard {
         // makes unfilled == 0 so the swap loop skips and evicts it naturally.
         if (filled == 0) {
             _spliceOut(orderId);
+            _removeUserOrderId(msg.sender, orderId);
         } else {
             order.deposit = filled;
         }
@@ -419,6 +461,24 @@ contract Market is IMarket, ReentrancyGuard {
     }
 
     // -------------------------------------------------------------------------
+    // Public
+    // -------------------------------------------------------------------------
+
+    /// @notice Return total unfilled `tokenOut` liquidity currently queued in active orders.
+    /// @dev Only head can be partially filled; all later orders have `filled == 0`.
+    /// @return total Sum of unfilled tokenOut across all active orders in the queue.
+    function availableLiquidity() public view override returns (uint256 total) {
+        uint48 currentId = head;
+        bool isHead = true;
+        while (currentId != 0 && currentId < orders.length) {
+            Order storage order = orders[currentId];
+            total += isHead ? order.deposit - order.filled : order.deposit;
+            isHead = false;
+            currentId = order.next;
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Internal
     // -------------------------------------------------------------------------
 
@@ -475,19 +535,6 @@ contract Market is IMarket, ReentrancyGuard {
         return (gross * swapFee) / FEE_DIVISOR;
     }
 
-    /// @dev Sum of unfilled tokenOut across all active orders in the queue.
-    ///      Only head can be partially filled; all later orders have filled == 0.
-    function _availableLiquidity() internal view returns (uint256 total) {
-        uint48 currentId = head;
-        bool isHead = true;
-        while (currentId != 0 && currentId < orders.length) {
-            Order storage order = orders[currentId];
-            total += isHead ? order.deposit - order.filled : order.deposit;
-            isHead = false;
-            currentId = order.next;
-        }
-    }
-
     /// @dev Remove an unfilled order from the doubly linked list.
     function _spliceOut(
         uint256 orderId
@@ -508,6 +555,24 @@ contract Market is IMarket, ReentrancyGuard {
         }
         if (orderId == uint256(head)) {
             head = nextId;
+        }
+    }
+
+    /// @dev Remove an order ID from a user's order index while preserving order.
+    function _removeUserOrderId(
+        address owner,
+        uint256 orderId
+    ) internal {
+        uint256[] storage ids = userOrderIds[owner];
+        uint256 length = ids.length;
+        for (uint256 i = 0; i < length; ++i) {
+            if (ids[i] == orderId) {
+                for (uint256 j = i; j + 1 < length; ++j) {
+                    ids[j] = ids[j + 1];
+                }
+                ids.pop();
+                break;
+            }
         }
     }
 }

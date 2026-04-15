@@ -359,6 +359,118 @@ contract MarketTest is Test {
     }
 
     // -------------------------------------------------------------------------
+    // user order index (historical, paginated)
+    // -------------------------------------------------------------------------
+
+    function test_userOrders_singleUser_multipleOrders() public {
+        _placeOrder(maker1, 10e18); // id 1
+        _placeOrder(maker1, 20e18); // id 2
+        _placeOrder(maker1, 30e18); // id 3
+
+        (uint256[] memory ids, uint256 nextCursor) = market.userOrders(maker1, 0, 10);
+        assertEq(ids.length, 3);
+        assertEq(ids[0], 1);
+        assertEq(ids[1], 2);
+        assertEq(ids[2], 3);
+        assertEq(nextCursor, 3);
+    }
+
+    function test_userOrders_multipleUsers_isolatedLists() public {
+        _placeOrder(maker1, 10e18); // id 1
+        _placeOrder(maker2, 20e18); // id 2
+        _placeOrder(maker1, 30e18); // id 3
+        _placeOrder(maker3, 40e18); // id 4
+        _placeOrder(maker2, 50e18); // id 5
+
+        (uint256[] memory ids1, uint256 next1) = market.userOrders(maker1, 0, 10);
+        assertEq(ids1.length, 2);
+        assertEq(ids1[0], 1);
+        assertEq(ids1[1], 3);
+        assertEq(next1, 2);
+
+        (uint256[] memory ids2, uint256 next2) = market.userOrders(maker2, 0, 10);
+        assertEq(ids2.length, 2);
+        assertEq(ids2[0], 2);
+        assertEq(ids2[1], 5);
+        assertEq(next2, 2);
+
+        (uint256[] memory ids3, uint256 next3) = market.userOrders(maker3, 0, 10);
+        assertEq(ids3.length, 1);
+        assertEq(ids3[0], 4);
+        assertEq(next3, 1);
+    }
+
+    function test_userOrders_pagination_basic() public {
+        _placeOrder(maker1, 10e18); // id 1
+        _placeOrder(maker1, 20e18); // id 2
+        _placeOrder(maker1, 30e18); // id 3
+        _placeOrder(maker1, 40e18); // id 4
+
+        (uint256[] memory page1, uint256 cursor1) = market.userOrders(maker1, 0, 2);
+        assertEq(page1.length, 2);
+        assertEq(page1[0], 1);
+        assertEq(page1[1], 2);
+        assertEq(cursor1, 2);
+
+        (uint256[] memory page2, uint256 cursor2) = market.userOrders(maker1, cursor1, 2);
+        assertEq(page2.length, 2);
+        assertEq(page2[0], 3);
+        assertEq(page2[1], 4);
+        assertEq(cursor2, 4);
+    }
+
+    function test_userOrders_cursorPastEnd_returnsEmpty() public {
+        _placeOrder(maker1, 10e18); // id 1
+        _placeOrder(maker1, 20e18); // id 2
+
+        (uint256[] memory ids, uint256 nextCursor) = market.userOrders(maker1, 10, 5);
+        assertEq(ids.length, 0);
+        assertEq(nextCursor, 2);
+    }
+
+    function test_userOrderCount_tracksPlacements() public {
+        assertEq(market.userOrderCount(maker1), 0);
+        _placeOrder(maker1, 10e18);
+        assertEq(market.userOrderCount(maker1), 1);
+        _placeOrder(maker1, 20e18);
+        assertEq(market.userOrderCount(maker1), 2);
+        _placeOrder(maker2, 30e18);
+        assertEq(market.userOrderCount(maker1), 2);
+        assertEq(market.userOrderCount(maker2), 1);
+    }
+
+    function test_userOrders_unfilledCancelledOrderIdIsRemoved() public {
+        _placeOrder(maker1, 5e18); // id 1
+        _placeOrder(maker1, 2e18); // id 2
+
+        // Cancel order 1.
+        vm.prank(maker1);
+        market.cancelOrder(1);
+
+        // Fill and claim order 2.
+        _swap(taker, 100e6, taker);
+        market.claimOrder(2);
+
+        (uint256[] memory ids, uint256 nextCursor) = market.userOrders(maker1, 0, 10);
+        assertEq(ids.length, 1);
+        assertEq(ids[0], 2);
+        assertEq(nextCursor, 1);
+    }
+
+    function test_userOrders_partiallyFilledCancelledOrderIdIsKept() public {
+        _placeOrder(maker1, 5e18); // id 1
+        _swap(taker, 100e6, taker); // partial fill on id 1
+
+        vm.prank(maker1);
+        market.cancelOrder(1);
+
+        (uint256[] memory ids, uint256 nextCursor) = market.userOrders(maker1, 0, 10);
+        assertEq(ids.length, 1);
+        assertEq(ids[0], 1);
+        assertEq(nextCursor, 1);
+    }
+
+    // -------------------------------------------------------------------------
     // quote
     // -------------------------------------------------------------------------
 
@@ -937,5 +1049,187 @@ contract MarketTest is Test {
         // Max error = 1 USDC unit back-converted: 1 * 10^30 / 50e18 = 2e10 AVAX wei.
         uint256 maxRoundingError = (10 ** (18 + 18 - 6)) / AVAX_PRICE + 1;
         assertApproxEqAbs(avaxOut, uint256(deposit), maxRoundingError);
+    }
+
+    // -------------------------------------------------------------------------
+    // maxSwapAmountIn
+    // -------------------------------------------------------------------------
+
+    function test_maxSwapAmountIn_noLiquidity_returnsZero() public view {
+        assertEq(market.maxSwapAmountIn(), 0);
+    }
+
+    function test_maxSwapAmountIn_singleOrder() public {
+        _placeOrder(maker1, 10e18); // 10 AVAX @ $50 → 500 USDC max
+        assertEq(market.maxSwapAmountIn(), 500e6);
+    }
+
+    function test_maxSwapAmountIn_multipleOrders() public {
+        _placeOrder(maker1, 10e18);
+        _placeOrder(maker2, 5e18);
+        // 15 AVAX total @ $50 = 750 USDC
+        assertEq(market.maxSwapAmountIn(), 750e6);
+    }
+
+    function test_maxSwapAmountIn_afterPartialFill() public {
+        _placeOrder(maker1, 10e18); // 10 AVAX
+        _swap(taker, 100e6, taker); // fills 2 AVAX, 8 remaining
+        // 8 AVAX @ $50 = 400 USDC
+        assertEq(market.maxSwapAmountIn(), 400e6);
+    }
+
+    function test_maxSwapAmountIn_afterPriceChange() public {
+        _placeOrder(maker1, 10e18); // 10 AVAX
+        oracle.setPrice(100e18); // price doubles
+        // 10 AVAX, but now 1 AVAX = 100 USDC → max = 1000 USDC
+        assertEq(market.maxSwapAmountIn(), 1000e6);
+    }
+
+    function test_maxSwapAmountIn_afterFullDrain() public {
+        _placeOrder(maker1, 2e18);
+        _swap(taker, 100e6, taker); // fills all 2 AVAX
+        assertEq(market.maxSwapAmountIn(), 0);
+    }
+
+    function test_maxSwapAmountIn_swapExactMax_succeeds() public {
+        _placeOrder(maker1, 10e18);
+        _placeOrder(maker2, 5e18);
+
+        uint256 maxIn = market.maxSwapAmountIn();
+        assertGt(maxIn, 0);
+
+        usdc.mint(taker, maxIn);
+        uint256 avaxOut = _swap(taker, maxIn, taker);
+        assertGt(avaxOut, 0);
+    }
+
+    function test_maxSwapAmountIn_swapOnePastMax_reverts() public {
+        _placeOrder(maker1, 10e18);
+
+        uint256 maxIn = market.maxSwapAmountIn();
+
+        // One smallest tokenIn unit above maxIn may produce gross > availableLiquidity.
+        // If the extra unit still rounds to the same gross it won't revert, so we add
+        // enough to guarantee an additional tokenOut unit.
+        uint256 overMax = maxIn + 1e6;
+        usdc.mint(taker, overMax);
+
+        vm.startPrank(taker);
+        IERC20(address(usdc)).safeTransfer(address(market), overMax);
+        vm.expectRevert(IMarket.InsufficientLiquidity.selector);
+        market.swap(taker);
+        vm.stopPrank();
+    }
+
+    function test_maxSwapAmountIn_withFee_feeDoesNotAffectMax() public {
+        vm.prank(address(mockFactory));
+        market.updateSwapFee(100_000); // 10%
+
+        _placeOrder(maker1, 10e18);
+
+        // Fee doesn't affect maxIn because remaining = gross (pre-fee).
+        // 10 AVAX @ $50 = 500 USDC regardless of fee.
+        assertEq(market.maxSwapAmountIn(), 500e6);
+
+        // Swapping the max should succeed.
+        usdc.mint(taker, 500e6);
+        uint256 avaxOut = _swap(taker, 500e6, taker);
+        // gross = 10 AVAX, fee = 1 AVAX, amountOut = 9 AVAX
+        assertEq(avaxOut, 9e18);
+    }
+
+    function test_maxSwapAmountIn_unequalDecimals_6_18() public {
+        // tokenOut = USDC (6 dec), tokenIn = AVAX (18 dec)
+        // price = 0.02e18 (1 USDC costs 0.02 AVAX at $50/AVAX)
+        MockPriceProvider inverseOracle = new MockPriceProvider(0.02e18);
+
+        Market mkt = new Market(
+            Market.MarketSettings({
+                tokenOut: address(usdc),
+                tokenIn: address(avax),
+                priceProvider: address(inverseOracle),
+                factory: address(mockFactory),
+                swapFee: 0,
+                minOrderValue: 0,
+                ordersEnabled: true,
+                swapEnabled: true
+            })
+        );
+
+        usdc.mint(maker1, 100e6);
+        vm.prank(maker1);
+        usdc.approve(address(mkt), type(uint256).max);
+        vm.prank(maker1);
+        mkt.placeOrder(100e6);
+
+        // 100 USDC liquidity at 0.02 AVAX/USDC → maxIn = 2 AVAX
+        uint256 maxIn = mkt.maxSwapAmountIn();
+        assertEq(maxIn, 2e18);
+
+        // Swapping exactly maxIn should succeed.
+        avax.mint(taker, maxIn);
+        vm.startPrank(taker);
+        IERC20(address(avax)).safeTransfer(address(mkt), maxIn);
+        uint256 usdcOut = mkt.swap(taker);
+        vm.stopPrank();
+
+        assertEq(usdcOut, 100e6);
+    }
+
+    function test_maxSwapAmountIn_equalDecimals_18_18() public {
+        MockERC20 tokenA = new MockERC20("TokenA", "A", 18);
+        MockERC20 tokenB = new MockERC20("TokenB", "B", 18);
+        MockPriceProvider oracleAb = new MockPriceProvider(2e18); // 1 A = 2 B
+
+        Market mkt = new Market(
+            Market.MarketSettings({
+                tokenOut: address(tokenA),
+                tokenIn: address(tokenB),
+                priceProvider: address(oracleAb),
+                factory: address(mockFactory),
+                swapFee: 0,
+                minOrderValue: 0,
+                ordersEnabled: true,
+                swapEnabled: true
+            })
+        );
+
+        tokenA.mint(maker1, 10e18);
+        vm.prank(maker1);
+        tokenA.approve(address(mkt), type(uint256).max);
+        vm.prank(maker1);
+        mkt.placeOrder(10e18);
+
+        // 10 A at price 2 B/A → maxIn = 20 B
+        assertEq(mkt.maxSwapAmountIn(), 20e18);
+
+        // Swap exactly maxIn.
+        tokenB.mint(taker, 20e18);
+        vm.startPrank(taker);
+        IERC20(address(tokenB)).safeTransfer(address(mkt), 20e18);
+        uint256 aOut = mkt.swap(taker);
+        vm.stopPrank();
+
+        assertEq(aOut, 10e18);
+    }
+
+    /// @dev Fuzz: swapping maxSwapAmountIn should never revert with InsufficientLiquidity.
+    function testFuzz_maxSwapAmountIn_alwaysSwappable(
+        uint128 deposit
+    ) public {
+        deposit = uint128(bound(deposit, 1e12, 100_000e18));
+
+        avax.mint(maker1, deposit);
+        vm.prank(maker1);
+        avax.approve(address(market), deposit);
+        _placeOrder(maker1, deposit);
+
+        uint256 maxIn = market.maxSwapAmountIn();
+        vm.assume(maxIn > 0);
+
+        usdc.mint(taker, maxIn);
+        uint256 avaxOut = _swap(taker, maxIn, taker);
+        assertGt(avaxOut, 0);
+        assertLe(avaxOut, uint256(deposit));
     }
 }
