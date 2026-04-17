@@ -187,7 +187,7 @@ contract MarketTest is Test {
     }
 
     function test_constructor_reverts_zeroTokenOut() public {
-        vm.expectRevert(Market.InvalidAddress.selector);
+        vm.expectRevert(IMarket.InvalidAddress.selector);
         new Market(
             Market.MarketSettings({
                 tokenOut: address(0),
@@ -204,7 +204,7 @@ contract MarketTest is Test {
 
     function test_constructor_reverts_feeTooHigh() public {
         uint256 tooHighFee = market.FEE_DIVISOR();
-        vm.expectRevert(abi.encodeWithSelector(Market.InvalidFee.selector, tooHighFee, tooHighFee - 1));
+        vm.expectRevert(abi.encodeWithSelector(IMarket.InvalidFee.selector, tooHighFee, tooHighFee - 1));
         new Market(
             Market.MarketSettings({
                 tokenOut: address(avax),
@@ -954,7 +954,7 @@ contract MarketTest is Test {
     function test_updateSwapFee() public {
         vm.prank(address(mockFactory));
         vm.expectEmit(false, false, false, true, address(market));
-        emit Market.UpdateSwapFee(0, 500);
+        emit IMarket.UpdateSwapFee(0, 500);
         market.updateSwapFee(500);
         assertEq(market.swapFee(), 500);
     }
@@ -962,13 +962,13 @@ contract MarketTest is Test {
     function test_updateSwapFee_reverts_tooHigh() public {
         uint256 tooHighFee = market.FEE_DIVISOR();
         vm.prank(address(mockFactory));
-        vm.expectRevert(abi.encodeWithSelector(Market.InvalidFee.selector, tooHighFee, tooHighFee - 1));
+        vm.expectRevert(abi.encodeWithSelector(IMarket.InvalidFee.selector, tooHighFee, tooHighFee - 1));
         market.updateSwapFee(tooHighFee);
     }
 
     function test_updateSwapFee_reverts_noChange() public {
         vm.prank(address(mockFactory));
-        vm.expectRevert(Market.NoChange.selector);
+        vm.expectRevert(IMarket.NoChange.selector);
         market.updateSwapFee(0);
     }
 
@@ -992,7 +992,7 @@ contract MarketTest is Test {
 
     function test_adminFunctions_revertForNonFactory() public {
         vm.startPrank(maker1);
-        vm.expectRevert(Market.OnlyFactory.selector);
+        vm.expectRevert(IMarket.OnlyFactory.selector);
         market.updateSwapFee(100);
         vm.stopPrank();
     }

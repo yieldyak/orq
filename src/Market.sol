@@ -121,25 +121,6 @@ contract Market is IMarket, ReentrancyGuard {
     mapping(address owner => uint256[] ids) private userOrderIds;
 
     // -------------------------------------------------------------------------
-    // Events
-    // -------------------------------------------------------------------------
-
-    event UpdateSwapFee(uint256 oldValue, uint256 newValue);
-    event UpdateMinOrderValue(uint256 oldValue, uint256 newValue);
-    event UpdateOrdersEnabled(bool newValue);
-    event UpdateSwapEnabled(bool newValue);
-
-    // -------------------------------------------------------------------------
-    // Errors
-    // -------------------------------------------------------------------------
-
-    error InvalidFee(uint256 fee, uint256 maxFee);
-    error InvalidAddress();
-    error NoChange();
-    error OrderCountExceeded();
-    error OnlyFactory();
-
-    // -------------------------------------------------------------------------
     // Constructor
     // -------------------------------------------------------------------------
 
@@ -200,13 +181,13 @@ contract Market is IMarket, ReentrancyGuard {
         return TOKEN_IN;
     }
 
-    /// @notice The shared PriceProvider used for oracle pricing.
-    function priceProvider() external view returns (address) {
+    /// @inheritdoc IMarket
+    function priceProvider() external view override returns (address provider) {
         return address(PRICE_PROVIDER);
     }
 
-    /// @notice The address that receives swap fees. Sourced from the factory at call time.
-    function feeCollector() external view returns (address) {
+    /// @inheritdoc IMarket
+    function feeCollector() external view override returns (address collector) {
         return IMarketFactory(FACTORY).feeCollector();
     }
 
@@ -249,9 +230,8 @@ contract Market is IMarket, ReentrancyGuard {
         amountOut = gross - fee;
     }
 
-    /// @notice Maximum tokenIn that can be swapped given current queued liquidity.
-    /// @return maxIn Maximum tokenIn amount (conservative — guaranteed not to revert).
-    function maxSwapAmountIn() external view returns (uint256 maxIn) {
+    /// @inheritdoc IMarket
+    function maxSwapAmountIn() external view override returns (uint256 maxIn) {
         uint256 liq = availableLiquidity();
         if (liq == 0) return 0;
         uint256 price = PRICE_PROVIDER.getPrice(TOKEN_IN, TOKEN_OUT);
@@ -419,42 +399,38 @@ contract Market is IMarket, ReentrancyGuard {
     // External — admin
     // -------------------------------------------------------------------------
 
-    /// @notice Update the swap fee. Max value is FEE_DIVISOR - 1.
-    /// @dev Only callable by the factory via the factory's setMarketSwapFee forwarder.
+    /// @inheritdoc IMarket
     function updateSwapFee(
         uint256 newFee
-    ) external onlyFactory {
+    ) external override onlyFactory {
         if (newFee >= FEE_DIVISOR) revert InvalidFee(newFee, FEE_DIVISOR - 1);
         if (newFee == swapFee) revert NoChange();
         emit UpdateSwapFee(swapFee, newFee);
         swapFee = newFee;
     }
 
-    /// @notice Update the minimum order value (USD, 18 decimals). 0 disables the check.
-    /// @dev Only callable by the factory via the factory's setMarketMinOrderValue forwarder.
+    /// @inheritdoc IMarket
     function updateMinOrderValue(
         uint256 newValue
-    ) external onlyFactory {
+    ) external override onlyFactory {
         if (newValue == minOrderValue) revert NoChange();
         emit UpdateMinOrderValue(minOrderValue, newValue);
         minOrderValue = newValue;
     }
 
-    /// @notice Enable or disable order placement.
-    /// @dev Only callable by the factory via the factory's setMarketOrdersEnabled forwarder.
+    /// @inheritdoc IMarket
     function updateOrdersEnabled(
         bool enabled
-    ) external onlyFactory {
+    ) external override onlyFactory {
         if (enabled == ordersEnabled) revert NoChange();
         ordersEnabled = enabled;
         emit UpdateOrdersEnabled(enabled);
     }
 
-    /// @notice Enable or disable swapping.
-    /// @dev Only callable by the factory via the factory's setMarketSwapEnabled forwarder.
+    /// @inheritdoc IMarket
     function updateSwapEnabled(
         bool enabled
-    ) external onlyFactory {
+    ) external override onlyFactory {
         if (enabled == swapEnabled) revert NoChange();
         swapEnabled = enabled;
         emit UpdateSwapEnabled(enabled);
