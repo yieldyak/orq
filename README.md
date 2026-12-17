@@ -1,5 +1,8 @@
 # orq
 
+> [!WARNING]
+> ORQ is an **unaudited prototype**. It is not intended for production use. Do not use it with real funds.
+
 A FIFO order-queue protocol for oracle-priced token swaps on EVM chains. Makers deposit liquidity into a queue; takers consume it at a Chainlink-derived spot price, with fees deducted from the output.
 
 ## Architecture
